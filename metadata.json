@@ -1,0 +1,6 @@
+{
+  "name": "AUDIOVERSE AI",
+  "description": "Advanced AI Audio Studio for realistic speech synthesis, procedural sound design, and multi-track waveform editing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
