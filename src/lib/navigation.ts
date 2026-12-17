@@ -402,16 +402,132 @@ export const NAV_GROUPS: NavGroupConfig[] = [
       },
     ],
   },
+  {
+    id: 'guides_seo',
+    heading: 'GUIDES & SHOWCASE',
+    items: [
+      {
+        id: 'seo_voice_india',
+        path: '/ai-voice-generator-india',
+        section: 'Guides',
+        description: 'AI voice generator India overview, samples & regional voices',
+        icon: Mic,
+        keywords: ['ai voice generator india', 'indian voice generator', 'multilingual'],
+      },
+      {
+        id: 'seo_indian_tts',
+        path: '/indian-language-text-to-speech',
+        section: 'Guides',
+        description: 'Complete 14 Indian languages script & locale guide',
+        icon: Languages,
+        keywords: ['indian language text to speech', '14 languages', 'scripts'],
+      },
+      {
+        id: 'seo_hindi_tts',
+        path: '/hindi-text-to-speech',
+        section: 'Guides',
+        description: 'Hindi & Hinglish text-to-speech guide & studio samples',
+        icon: BookOpen,
+        keywords: ['hindi text to speech', 'hinglish', 'devanagari'],
+      },
+      {
+        id: 'seo_odia_tts',
+        path: '/odia-text-to-speech',
+        section: 'Guides',
+        description: 'Odia text-to-speech workflows for educators & storytellers',
+        icon: BookOpen,
+        keywords: ['odia text to speech', 'odia audio', 'odisha'],
+      },
+      {
+        id: 'seo_bengali_tts',
+        path: '/bengali-text-to-speech',
+        section: 'Guides',
+        description: 'Bengali text-to-speech literary & news narration guide',
+        icon: BookOpen,
+        keywords: ['bengali text to speech', 'bangla voice'],
+      },
+      {
+        id: 'seo_tamil_tts',
+        path: '/tamil-text-to-speech',
+        section: 'Guides',
+        description: 'Tamil text-to-speech EdTech & commercial voiceovers',
+        icon: BookOpen,
+        keywords: ['tamil text to speech', 'tamil audio'],
+      },
+      {
+        id: 'seo_telugu_tts',
+        path: '/telugu-text-to-speech',
+        section: 'Guides',
+        description: 'Telugu text-to-speech Shorts, Reels & video narration',
+        icon: BookOpen,
+        keywords: ['telugu text to speech', 'telugu voiceover'],
+      },
+      {
+        id: 'seo_sfx',
+        path: '/ai-sound-effects-generator',
+        section: 'Guides',
+        description: 'Indian ambience & Web Audio SFX synthesis overview',
+        icon: Volume2,
+        keywords: ['ai sound effects generator', 'monsoon', 'temple bells'],
+      },
+      {
+        id: 'seo_dubbing',
+        path: '/ai-dubbing-india',
+        section: 'Guides',
+        description: 'Transcribe, localize & dub Indian audio workflows',
+        icon: Globe,
+        keywords: ['ai dubbing india', 'translate', 'localization'],
+      },
+      {
+        id: 'seo_podcast',
+        path: '/ai-podcast-generator',
+        section: 'Guides',
+        description: 'Two-speaker Indian podcast script & TTS workflow',
+        icon: Podcast,
+        keywords: ['ai podcast generator', 'dialogue', 'hosts'],
+      },
+      {
+        id: 'seo_devotional',
+        path: '/devotional-audio-generator',
+        section: 'Guides',
+        description: 'Sanskrit shlokas, Tanpura beds & temple bells guide',
+        icon: Flame,
+        keywords: ['devotional audio generator', 'sanskrit', 'meditation'],
+      },
+      {
+        id: 'seo_music',
+        path: '/ai-music-generator-india',
+        section: 'Guides',
+        description: 'Procedural Raga, Taal & Indian music workbench guide',
+        icon: Music,
+        keywords: ['ai music generator india', 'raga', 'synth'],
+      },
+      {
+        id: 'blog',
+        path: '/blog',
+        section: 'Guides',
+        description: 'Editorial tutorials on Indian AI voice, podcast & dubbing audio',
+        icon: BookText,
+        keywords: ['blog', 'tutorials', 'guides', 'articles'],
+      },
+    ],
+  },
 ];
 
 export const ALL_NAV_ITEMS: NavItemConfig[] = NAV_GROUPS.flatMap((g) => g.items);
 
 export function getNavItemById(id: NavViewId): NavItemConfig {
+  if (id === 'blog_post') {
+    return ALL_NAV_ITEMS.find((item) => item.id === 'blog') ?? ALL_NAV_ITEMS[0];
+  }
   return ALL_NAV_ITEMS.find((item) => item.id === id) ?? ALL_NAV_ITEMS[0];
 }
 
 export function resolveViewFromPath(pathname: string): NavViewId {
   const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean.startsWith('/blog/') && clean.length > '/blog/'.length) {
+    return 'blog_post';
+  }
   const match = ALL_NAV_ITEMS.find((item) => item.path === clean);
   return match ? match.id : 'dashboard';
 }

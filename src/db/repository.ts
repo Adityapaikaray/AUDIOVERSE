@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
+  conversionEvents,
   creditTransactions,
   customVoices,
   favoriteVoices,
@@ -25,6 +26,7 @@ export async function getOrCreateUser(params: {
   email: string;
   displayName?: string;
   photoUrl?: string;
+  sourcePath?: string;
 }) {
   try {
     const normalizedEmail = params.email.trim().toLowerCase();
@@ -78,6 +80,16 @@ export async function getOrCreateUser(params: {
         amount: STARTER_CREDITS,
         reason: 'Starter studio welcome credits',
         balanceAfter: createdUser.creditsBalance,
+      });
+
+      await tx.insert(conversionEvents).values({
+        userId: createdUser.id,
+        eventType: 'user_registered',
+        toolId: 'firebase_google_auth',
+        language: 'en-IN',
+        creditsUsed: 0,
+        sourcePath: params.sourcePath || '/',
+        metadataJson: JSON.stringify({ planTier: createdUser.planTier }),
       });
 
       return createdUser;
@@ -484,9 +496,120 @@ export async function getDashboardData(user: typeof users.$inferSelect) {
   }
 }
 
+export async function recordConversionEvent(params: {
+  userId?: number | null;
+  eventType: 'user_registered' | 'generation_success' | 'seo_landing_cta';
+  toolId?: string;
+  language?: string;
+  creditsUsed?: number;
+  sourcePath?: string;
+  metadata?: Record<string, unknown>;
+}) {
+  try {
+    const cleanPath = (params.sourcePath || '/').slice(0, 240);
+    const inserted = await db
+      .insert(conversionEvents)
+      .values({
+        userId: params.userId ?? null,
+        eventType: params.eventType,
+        toolId: (params.toolId || 'studio').slice(0, 80),
+        language: (params.language || 'en-IN').slice(0, 24),
+        creditsUsed: Math.max(0, Math.round(Number(params.creditsUsed) || 0)),
+        sourcePath: cleanPath,
+        metadataJson: JSON.stringify(params.metadata ?? {}).slice(0, 2000),
+      })
+      .returning();
+    return inserted[0];
+  } catch (error) {
+    console.error('Conversion event insert failed:', error);
+    return null;
+  }
+}
+
+export async function getConversionAnalyticsSummary() {
+  try {
+    const [countsByType, topSourceRows, languageRows, recentRows] = await Promise.all([
+      db
+        .select({
+          eventType: conversionEvents.eventType,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(conversionEvents)
+        .groupBy(conversionEvents.eventType),
+      db
+        .select({
+          sourcePath: conversionEvents.sourcePath,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(conversionEvents)
+        .groupBy(conversionEvents.sourcePath)
+        .orderBy(desc(sql`count(*)`))
+        .limit(8),
+      db
+        .select({
+          language: conversionEvents.language,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(conversionEvents)
+        .where(eq(conversionEvents.eventType, 'generation_success'))
+        .groupBy(conversionEvents.language)
+        .orderBy(desc(sql`count(*)`))
+        .limit(8),
+      db
+        .select({
+          id: conversionEvents.id,
+          eventType: conversionEvents.eventType,
+          toolId: conversionEvents.toolId,
+          language: conversionEvents.language,
+          creditsUsed: conversionEvents.creditsUsed,
+          sourcePath: conversionEvents.sourcePath,
+          createdAt: conversionEvents.createdAt,
+        })
+        .from(conversionEvents)
+        .orderBy(desc(conversionEvents.createdAt))
+        .limit(20),
+    ]);
+
+    let registrations = 0;
+    let generationsCount = 0;
+    let landingCtas = 0;
+    for (const row of countsByType) {
+      if (row.eventType === 'user_registered') registrations = Number(row.count);
+      else if (row.eventType === 'generation_success') generationsCount = Number(row.count);
+      else if (row.eventType === 'seo_landing_cta') landingCtas = Number(row.count);
+    }
+
+    return {
+      totals: {
+        registrations,
+        generations: generationsCount,
+        landingCtas,
+        totalEvents: registrations + generationsCount + landingCtas,
+      },
+      topSources: topSourceRows.map((r) => ({
+        sourcePath: r.sourcePath,
+        count: Number(r.count),
+      })),
+      byLanguage: languageRows.map((r) => ({
+        language: r.language,
+        count: Number(r.count),
+      })),
+      recentEvents: recentRows,
+    };
+  } catch (error) {
+    console.error('Conversion analytics summary failed:', error);
+    return {
+      totals: { registrations: 0, generations: 0, landingCtas: 0, totalEvents: 0 },
+      topSources: [],
+      byLanguage: [],
+      recentEvents: [],
+    };
+  }
+}
+
 export async function getAdminOverview() {
   try {
-    const [allUsers, recentGens, totals] = await Promise.all([
+    const [allUsers, recentGens, totals, conversions] = await Promise.all([
       db.select().from(users).orderBy(desc(users.createdAt)).limit(50),
       db
         .select({
@@ -507,12 +630,14 @@ export async function getAdminOverview() {
           totalCreditsUsed: sql<number>`coalesce(sum(${generations.creditsUsed}), 0)::int`,
         })
         .from(generations),
+      getConversionAnalyticsSummary(),
     ]);
 
     return {
       users: allUsers,
       recentGenerations: recentGens,
       totals: totals[0] ?? { totalGenerations: 0, totalCreditsUsed: 0 },
+      conversions,
     };
   } catch (error) {
     console.error('Admin overview failed:', error);

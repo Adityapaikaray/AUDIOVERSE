@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
+  Activity,
+  BarChart3,
   Check,
   CreditCard,
+  ExternalLink,
   FileText,
   Globe,
   Info,
   Loader2,
+  SearchCheck,
   Shield,
   Users,
 } from 'lucide-react';
@@ -41,6 +45,34 @@ interface AdminOverviewPayload {
     createdAt: string;
   }>;
   totals: { totalGenerations: number; totalCreditsUsed: number };
+  conversions?: {
+    totals: {
+      registrations: number;
+      generations: number;
+      landingCtas: number;
+      totalEvents: number;
+    };
+    topSources: Array<{ sourcePath: string; count: number }>;
+    byLanguage: Array<{ language: string; count: number }>;
+    recentEvents: Array<{
+      id: number;
+      eventType: string;
+      toolId: string;
+      language: string;
+      creditsUsed: number;
+      sourcePath: string;
+      createdAt: string;
+    }>;
+  };
+  seoConfig?: {
+    canonicalOrigin: string;
+    googleSiteVerificationConfigured: boolean;
+    googleSiteVerificationFile: string | null;
+    gaMeasurementConfigured: boolean;
+    sitemapUrl: string;
+    robotsUrl: string;
+    indexedRoutesCount: number;
+  };
 }
 
 const PLANS = [
@@ -159,7 +191,7 @@ export function SettingsView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white border border-[#ECECF1] self-start luxury-shadow">
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white border border-[#ECECF1] self-start max-w-full luxury-shadow">
           {[
             { id: 'account', label: 'Account & Locale' },
             { id: 'plans', label: 'INR Plans & GST' },
@@ -196,7 +228,7 @@ export function SettingsView({
 
       {activeTab === 'account' && (
         <div className="space-y-6">
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 luxury-shadow">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 luxury-shadow">
             <div className="flex items-start gap-3">
               <Globe className="w-5 h-5 text-[#8175C9] shrink-0 mt-0.5" strokeWidth={1.6} />
               <div>
@@ -213,7 +245,7 @@ export function SettingsView({
                 onChangeUiLocale(next);
                 onToast('info', 'Interface language updated.');
               }}
-              className="rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2.5 text-sm text-[#252432] focus:outline-none focus:border-[#8175C9]"
+              className="w-full sm:w-auto rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2.5 text-sm text-[#252432] focus:outline-none focus:border-[#8175C9]"
             >
               {UI_LOCALE_OPTIONS.map((opt) => (
                 <option key={opt.code} value={opt.code}>
@@ -223,7 +255,7 @@ export function SettingsView({
             </select>
           </div>
 
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 luxury-shadow">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 luxury-shadow">
             {!isAuthenticated || !user ? (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -235,13 +267,13 @@ export function SettingsView({
                 <button
                   type="button"
                   onClick={onSignIn}
-                  className="px-4 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white"
+                  className="px-4 py-2.5 min-h-[44px] rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white"
                 >
                   Sign in with Google
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                 <div>
                   <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783]">
                     Account
@@ -276,7 +308,7 @@ export function SettingsView({
             )}
           </div>
 
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
             <h2 className="text-base font-semibold text-[#252432]">Credit Transaction Ledger</h2>
             {transactions.length === 0 ? (
               <p className="text-sm text-[#777783]">No credit transactions recorded yet.</p>
@@ -340,7 +372,7 @@ export function SettingsView({
               return (
                 <div
                   key={plan.tier}
-                  className={`rounded-2xl bg-white border p-6 flex flex-col justify-between gap-5 luxury-shadow ${
+                  className={`rounded-2xl bg-white border p-4 sm:p-6 flex flex-col justify-between gap-5 luxury-shadow ${
                     isCurrent ? 'border-[#8175C9]' : 'border-[#ECECF1]'
                   }`}
                 >
@@ -384,7 +416,7 @@ export function SettingsView({
             })}
           </div>
 
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-3 luxury-shadow">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-3 luxury-shadow">
             <div className="flex items-center gap-2 text-sm font-semibold text-[#252432]">
               <FileText className="w-4 h-4 text-[#B99A70]" strokeWidth={1.6} />
               <span>GST-Ready Invoice Format (Pro Plan Sample)</span>
@@ -412,7 +444,7 @@ export function SettingsView({
       )}
 
       {activeTab === 'providers' && (
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
           <h2 className="text-base font-semibold text-[#252432]">
             AI Provider Comparison & Language Fallback Matrix
           </h2>
@@ -495,7 +527,198 @@ export function SettingsView({
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
+              <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 luxury-shadow">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <BarChart3 className="w-5 h-5 text-[#8175C9]" strokeWidth={1.6} />
+                    <div>
+                      <h2 className="text-base font-semibold text-[#252432]">
+                        SEO Conversion Funnel &amp; Search Console Readiness
+                      </h2>
+                      <p className="text-xs text-[#777783]">
+                        Live Cloud SQL conversion events and crawler configuration for Google Search.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href="/sitemap.xml"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#8175C9]/40 text-xs font-medium text-[#252432]"
+                    >
+                      <span>sitemap.xml</span>
+                      <ExternalLink className="w-3.5 h-3.5 text-[#777783]" />
+                    </a>
+                    <a
+                      href="/robots.txt"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#8175C9]/40 text-xs font-medium text-[#252432]"
+                    >
+                      <span>robots.txt</span>
+                      <ExternalLink className="w-3.5 h-3.5 text-[#777783]" />
+                    </a>
+                  </div>
+                </div>
+
+                {adminData.conversions && (
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4">
+                      <p className="text-[11px] uppercase tracking-[0.06em] text-[#777783]">
+                        User Registrations
+                      </p>
+                      <p className="text-xl font-semibold font-mono-tabular text-[#252432] mt-1">
+                        {formatIndianNumber(adminData.conversions.totals.registrations)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4">
+                      <p className="text-[11px] uppercase tracking-[0.06em] text-[#777783]">
+                        Audio Generations
+                      </p>
+                      <p className="text-xl font-semibold font-mono-tabular text-[#252432] mt-1">
+                        {formatIndianNumber(adminData.conversions.totals.generations)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4">
+                      <p className="text-[11px] uppercase tracking-[0.06em] text-[#777783]">
+                        Landing CTA Clicks
+                      </p>
+                      <p className="text-xl font-semibold font-mono-tabular text-[#252432] mt-1">
+                        {formatIndianNumber(adminData.conversions.totals.landingCtas)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4">
+                      <p className="text-[11px] uppercase tracking-[0.06em] text-[#777783]">
+                        Indexed Sitemap URLs
+                      </p>
+                      <p className="text-xl font-semibold font-mono-tabular text-[#252432] mt-1">
+                        {formatIndianNumber(adminData.seoConfig?.indexedRoutesCount ?? 0)}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {adminData.conversions &&
+                  (adminData.conversions.topSources.length > 0 ||
+                    adminData.conversions.byLanguage.length > 0) && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                      <div className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4 space-y-2.5">
+                        <p className="text-xs font-semibold text-[#252432] flex items-center gap-1.5">
+                          <Activity className="w-3.5 h-3.5 text-[#8175C9]" />
+                          Top Converting Entry Paths
+                        </p>
+                        <div className="space-y-1.5">
+                          {adminData.conversions.topSources.map((src) => (
+                            <div
+                              key={src.sourcePath}
+                              className="flex items-center justify-between text-xs"
+                            >
+                              <span className="font-mono-tabular text-[#252432] truncate pr-3">
+                                {src.sourcePath}
+                              </span>
+                              <span className="font-mono-tabular font-medium text-[#8175C9]">
+                                {formatIndianNumber(src.count)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4 space-y-2.5">
+                        <p className="text-xs font-semibold text-[#252432]">
+                          Generation Conversions by Language
+                        </p>
+                        {adminData.conversions.byLanguage.length === 0 ? (
+                          <p className="text-xs text-[#777783]">
+                            No generation conversion events recorded yet.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {adminData.conversions.byLanguage.map((lang) => (
+                              <div
+                                key={lang.language}
+                                className="flex items-center justify-between text-xs"
+                              >
+                                <span className="font-mono-tabular text-[#252432]">
+                                  {lang.language}
+                                </span>
+                                <span className="font-mono-tabular font-medium text-[#389B75]">
+                                  {formatIndianNumber(lang.count)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                {adminData.seoConfig && (
+                  <div className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#252432]">
+                      <SearchCheck className="w-4 h-4 text-[#8175C9]" strokeWidth={1.7} />
+                      <span>Google Search Console &amp; GA4 Configuration</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                      <div>
+                        <p className="text-[#777783]">Canonical Origin</p>
+                        <p className="font-mono-tabular text-[#252432] mt-0.5 truncate">
+                          {adminData.seoConfig.canonicalOrigin}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[#777783]">Search Console Verification</p>
+                        <p
+                          className={`mt-0.5 font-medium ${
+                            adminData.seoConfig.googleSiteVerificationConfigured ||
+                            adminData.seoConfig.googleSiteVerificationFile
+                              ? 'text-[#389B75]'
+                              : 'text-[#B99A70]'
+                          }`}
+                        >
+                          {adminData.seoConfig.googleSiteVerificationConfigured
+                            ? 'Meta Tag Active'
+                            : adminData.seoConfig.googleSiteVerificationFile
+                              ? `HTML File (${adminData.seoConfig.googleSiteVerificationFile})`
+                              : 'Set GOOGLE_SITE_VERIFICATION secret'}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[#777783]">GA4 Client Measurement</p>
+                        <p
+                          className={`mt-0.5 font-medium ${
+                            adminData.seoConfig.gaMeasurementConfigured
+                              ? 'text-[#389B75]'
+                              : 'text-[#777783]'
+                          }`}
+                        >
+                          {adminData.seoConfig.gaMeasurementConfigured
+                            ? 'GA4 gtag Active'
+                            : 'Optional (set VITE_GA_MEASUREMENT_ID)'}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#777783] leading-relaxed">
+                      To connect Google Search Console, add{' '}
+                      <code className="font-mono-tabular text-[#252432]">
+                        GOOGLE_SITE_VERIFICATION
+                      </code>{' '}
+                      (meta token) or{' '}
+                      <code className="font-mono-tabular text-[#252432]">
+                        GOOGLE_SITE_VERIFICATION_FILE
+                      </code>{' '}
+                      to your environment secrets, then submit{' '}
+                      <code className="font-mono-tabular text-[#252432]">
+                        {adminData.seoConfig.sitemapUrl}
+                      </code>{' '}
+                      under Search Console → Sitemaps.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
                 <h2 className="text-base font-semibold text-[#252432]">User & Credit Management</h2>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-sm">

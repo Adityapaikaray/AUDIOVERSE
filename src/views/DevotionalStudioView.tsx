@@ -207,16 +207,16 @@ export function DevotionalStudioView({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 space-y-6">
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 luxury-shadow">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+        <div className="xl:col-span-2 space-y-5 sm:space-y-6">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 luxury-shadow">
             <div className="flex flex-wrap gap-2">
               {DEVOTIONAL_MODES.map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => setDevMode(m.id)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                  className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                     devMode === m.id
                       ? 'bg-[#8175C9] border-[#8175C9] text-white'
                       : 'bg-[#F8F8FB] border-[#ECECF1] text-[#777783] hover:text-[#252432]'
@@ -233,13 +233,13 @@ export function DevotionalStudioView({
                 value={draftTopic}
                 onChange={(e) => setDraftTopic(e.target.value)}
                 placeholder="Topic for original devotional draft..."
-                className="flex-1 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2.5 text-sm text-[#252432] focus:outline-none focus:border-[#8175C9]"
+                className="flex-1 min-h-[42px] rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2.5 text-sm text-[#252432] focus:outline-none focus:border-[#8175C9]"
               />
               <button
                 type="button"
                 disabled={isDrafting}
                 onClick={handleDraftOriginal}
-                className="px-4 py-2.5 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center justify-center gap-1.5 whitespace-nowrap"
+                className="min-h-[42px] px-4 py-2.5 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
                 {isDrafting ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8175C9]" />
@@ -254,16 +254,16 @@ export function DevotionalStudioView({
               rows={7}
               value={script}
               onChange={(e) => setScript(e.target.value)}
-              className="w-full rounded-xl bg-[#F8F8FB] border border-[#ECECF1] p-4 text-[15px] text-[#252432] leading-relaxed focus:outline-none focus:border-[#8175C9] focus:bg-white transition-colors"
+              className="w-full rounded-xl bg-[#F8F8FB] border border-[#ECECF1] p-3.5 sm:p-4 text-[15px] text-[#252432] leading-relaxed focus:outline-none focus:border-[#8175C9] focus:bg-white transition-colors"
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={isBellBusy}
                   onClick={handleSynthesizeTempleAmbience}
-                  className="px-3.5 py-2 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B99A70] text-xs font-medium text-[#252432] flex items-center gap-1.5"
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B99A70] text-xs font-medium text-[#252432] flex items-center gap-1.5"
                 >
                   {isBellBusy ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B99A70]" />
@@ -275,7 +275,7 @@ export function DevotionalStudioView({
                 <button
                   type="button"
                   onClick={handleInstrumentalTanpura}
-                  className="px-3.5 py-2 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432]"
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432]"
                 >
                   Tanpura Meditation Bed
                 </button>
@@ -284,7 +284,7 @@ export function DevotionalStudioView({
                 type="button"
                 disabled={isGenerating}
                 onClick={handleGenerateSpeech}
-                className="px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center gap-2 transition-colors disabled:opacity-50"
+                className="min-h-[44px] sm:min-h-0 w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 {isGenerating ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -306,7 +306,7 @@ export function DevotionalStudioView({
           />
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 h-fit luxury-shadow">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 h-fit luxury-shadow">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#777783]">
               Sacred Voice Setup

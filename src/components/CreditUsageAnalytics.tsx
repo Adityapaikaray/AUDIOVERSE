@@ -4,6 +4,8 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -13,8 +15,10 @@ import {
   Activity,
   ArrowDownRight,
   ArrowUpRight,
+  BarChart3,
   Calendar,
   Flame,
+  LineChart as LineChartIcon,
   RefreshCw,
   Sparkles,
   TrendingUp,
@@ -201,7 +205,7 @@ function UsageBarTooltip({ active, payload }: CustomBarTooltipProps) {
   const comp = formatComparison(point.credits, point.previousCredits);
 
   return (
-    <div className="rounded-xl bg-white border border-[#ECECF1] px-4 py-3 shadow-[0_12px_32px_-8px_rgba(37,36,50,0.12)] min-w-[215px]">
+    <div className="rounded-xl bg-white border border-[#ECECF1] px-3.5 py-2.5 shadow-[0_12px_32px_-8px_rgba(37,36,50,0.12)] min-w-[180px] max-w-[calc(100vw-2.5rem)]">
       <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783]">
         {point.exactDate}
       </p>
@@ -297,11 +301,21 @@ export function CreditUsageAnalytics({
   compactMode?: boolean;
 }) {
   const [range, setRange] = useState<CreditAnalyticsRange>('30d');
+  const [chartType, setChartType] = useState<'bar' | 'line'>('bar');
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
+  );
   const [analytics, setAnalytics] = useState<CreditAnalyticsPayload | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
   const [previewSample, setPreviewSample] = useState(false);
+
+  useEffect(() => {
+    const onResize = () => setIsMobileViewport(window.innerWidth < 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const fetchAnalytics = useCallback(
     async (selectedRange: CreditAnalyticsRange) => {
@@ -557,9 +571,9 @@ export function CreditUsageAnalytics({
         </div>
       </div>
 
-      {/* Primary Vertical Bar Chart */}
-      <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 sm:p-7 space-y-6 luxury-shadow">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      {/* Primary Consumption Chart (Bar or Trend Line) */}
+      <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 lg:p-7 space-y-5 sm:space-y-6 luxury-shadow overflow-hidden">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#8175C9]">
               {rangeMeta.granularity} Consumption Telemetry
@@ -568,18 +582,46 @@ export function CreditUsageAnalytics({
               AI Credit Consumption Over Time
             </h2>
             <p className="text-xs text-[#777783] mt-0.5">
-              Hover any bar to inspect exact period, top generation studio, and prior-period comparison.
+              Hover or tap any point to inspect exact period, top generation studio, and prior-period comparison.
             </p>
           </div>
-          <div className="flex items-center gap-4 text-xs text-[#777783]">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#8175C9] inline-block" />
-              Credits Consumed
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#F0EDFA] border border-[#B6A8E8] inline-block" />
-              Active Hover
-            </span>
+          <div className="flex flex-wrap items-center justify-between md:justify-end gap-3">
+            <div className="inline-flex items-center gap-1 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-1">
+              <button
+                type="button"
+                onClick={() => setChartType('bar')}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                  chartType === 'bar'
+                    ? 'bg-white text-[#252432] border border-[#ECECF1] shadow-2xs'
+                    : 'text-[#777783] hover:text-[#252432]'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-[#8175C9]" strokeWidth={1.6} />
+                <span>Bars</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartType('line')}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                  chartType === 'line'
+                    ? 'bg-white text-[#252432] border border-[#ECECF1] shadow-2xs'
+                    : 'text-[#777783] hover:text-[#252432]'
+                }`}
+              >
+                <LineChartIcon className="w-3.5 h-3.5 text-[#8175C9]" strokeWidth={1.6} />
+                <span>Line</span>
+              </button>
+            </div>
+            <div className="hidden sm:flex items-center gap-4 text-xs text-[#777783]">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#8175C9] inline-block" />
+                Credits Consumed
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#F0EDFA] border border-[#B6A8E8] inline-block" />
+                Active Hover
+              </span>
+            </div>
           </div>
         </div>
 
@@ -616,53 +658,95 @@ export function CreditUsageAnalytics({
             </div>
           </div>
         ) : (
-          <div className={compactMode ? 'h-[260px] w-full' : 'h-[320px] w-full'}>
+          <div className={compactMode ? 'h-[240px] sm:h-[260px] w-full' : 'h-[260px] sm:h-[320px] w-full'}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={activeData?.series ?? []}
-                margin={{ top: 10, right: 8, left: -16, bottom: 4 }}
-                onMouseLeave={() => setHoveredBarIndex(null)}
-              >
-                <CartesianGrid vertical={false} stroke="#ECECF1" strokeDasharray="0" />
-                <XAxis
-                  dataKey="label"
-                  axisLine={false}
-                  tickLine={false}
-                  interval={range === '30d' ? 'preserveStartEnd' : 0}
-                  minTickGap={range === '30d' ? 24 : 8}
-                  tick={{ fill: '#777783', fontSize: 11 }}
-                  dy={8}
-                />
-                <YAxis
-                  axisLine={false}
-                  tickLine={false}
-                  allowDecimals={false}
-                  tick={{ fill: '#777783', fontSize: 11 }}
-                  tickFormatter={(val: number) => formatIndianNumber(val)}
-                />
-                <Tooltip
-                  cursor={{ fill: '#F0EDFA', opacity: 0.72, radius: 8 }}
-                  content={<UsageBarTooltip />}
-                />
-                <Bar
-                  dataKey="credits"
-                  radius={[6, 6, 0, 0]}
-                  maxBarSize={range === '30d' ? 16 : range === '90d' ? 28 : 38}
-                  animationDuration={450}
-                  onMouseEnter={(_data, idx) => setHoveredBarIndex(idx)}
+              {chartType === 'bar' ? (
+                <BarChart
+                  data={activeData?.series ?? []}
+                  margin={{ top: 10, right: 6, left: -18, bottom: 4 }}
+                  onMouseLeave={() => setHoveredBarIndex(null)}
                 >
-                  {(activeData?.series ?? []).map((entry, idx) => {
-                    const isHovered = hoveredBarIndex === idx;
-                    const fill =
-                      entry.credits === 0
-                        ? '#F0EDFA'
-                        : isHovered
-                          ? '#6E62B6'
-                          : '#8175C9';
-                    return <Cell key={entry.key} fill={fill} className="transition-colors duration-200" />;
-                  })}
-                </Bar>
-              </BarChart>
+                  <CartesianGrid vertical={false} stroke="#ECECF1" strokeDasharray="0" />
+                  <XAxis
+                    dataKey="label"
+                    axisLine={false}
+                    tickLine={false}
+                    interval={range === '30d' ? 'preserveStartEnd' : isMobileViewport ? 'preserveStartEnd' : 0}
+                    minTickGap={range === '30d' ? 24 : 10}
+                    tick={{ fill: '#777783', fontSize: isMobileViewport ? 10 : 11 }}
+                    dy={8}
+                  />
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    allowDecimals={false}
+                    width={42}
+                    tick={{ fill: '#777783', fontSize: isMobileViewport ? 10 : 11 }}
+                    tickFormatter={(val: number) => formatIndianNumber(val)}
+                  />
+                  <Tooltip
+                    wrapperStyle={{ zIndex: 30, pointerEvents: 'none' }}
+                    cursor={{ fill: '#F0EDFA', opacity: 0.72, radius: 8 }}
+                    content={<UsageBarTooltip />}
+                  />
+                  <Bar
+                    dataKey="credits"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={range === '30d' ? 16 : range === '90d' ? 28 : 38}
+                    animationDuration={450}
+                    onMouseEnter={(_data, idx) => setHoveredBarIndex(idx)}
+                  >
+                    {(activeData?.series ?? []).map((entry, idx) => {
+                      const isHovered = hoveredBarIndex === idx;
+                      const fill =
+                        entry.credits === 0
+                          ? '#F0EDFA'
+                          : isHovered
+                            ? '#6E62B6'
+                            : '#8175C9';
+                      return <Cell key={entry.key} fill={fill} className="transition-colors duration-200" />;
+                    })}
+                  </Bar>
+                </BarChart>
+              ) : (
+                <LineChart
+                  data={activeData?.series ?? []}
+                  margin={{ top: 10, right: 12, left: -18, bottom: 4 }}
+                >
+                  <CartesianGrid vertical={false} stroke="#ECECF1" strokeDasharray="0" />
+                  <XAxis
+                    dataKey="label"
+                    axisLine={false}
+                    tickLine={false}
+                    interval={range === '30d' ? 'preserveStartEnd' : isMobileViewport ? 'preserveStartEnd' : 0}
+                    minTickGap={range === '30d' ? 24 : 10}
+                    tick={{ fill: '#777783', fontSize: isMobileViewport ? 10 : 11 }}
+                    dy={8}
+                  />
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    allowDecimals={false}
+                    width={42}
+                    tick={{ fill: '#777783', fontSize: isMobileViewport ? 10 : 11 }}
+                    tickFormatter={(val: number) => formatIndianNumber(val)}
+                  />
+                  <Tooltip
+                    wrapperStyle={{ zIndex: 30, pointerEvents: 'none' }}
+                    cursor={{ stroke: '#B6A8E8', strokeWidth: 1, strokeDasharray: '4 4' }}
+                    content={<UsageBarTooltip />}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="credits"
+                    stroke="#8175C9"
+                    strokeWidth={2.5}
+                    dot={{ r: 3.5, fill: '#FFFFFF', stroke: '#8175C9', strokeWidth: 2 }}
+                    activeDot={{ r: 5.5, fill: '#8175C9', stroke: '#FFFFFF', strokeWidth: 2 }}
+                    animationDuration={450}
+                  />
+                </LineChart>
+              )}
             </ResponsiveContainer>
           </div>
         )}
@@ -670,7 +754,7 @@ export function CreditUsageAnalytics({
 
       {/* Category Usage Breakdown Chart (7 Coordinated Categories) */}
       {!compactMode && (
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 sm:p-7 space-y-6 luxury-shadow">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 lg:p-7 space-y-5 sm:space-y-6 luxury-shadow overflow-hidden">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#B99A70]">
@@ -689,12 +773,12 @@ export function CreditUsageAnalytics({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-7 h-[290px] w-full">
+            <div className="lg:col-span-7 h-[270px] sm:h-[290px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   data={sortedCategories}
                   layout="vertical"
-                  margin={{ top: 4, right: 20, left: 10, bottom: 4 }}
+                  margin={{ top: 4, right: 12, left: 4, bottom: 4 }}
                 >
                   <CartesianGrid horizontal={false} stroke="#ECECF1" />
                   <XAxis
@@ -702,7 +786,7 @@ export function CreditUsageAnalytics({
                     axisLine={false}
                     tickLine={false}
                     allowDecimals={false}
-                    tick={{ fill: '#777783', fontSize: 11 }}
+                    tick={{ fill: '#777783', fontSize: isMobileViewport ? 10 : 11 }}
                     tickFormatter={(val: number) => formatIndianNumber(val)}
                   />
                   <YAxis
@@ -710,10 +794,11 @@ export function CreditUsageAnalytics({
                     dataKey="category"
                     axisLine={false}
                     tickLine={false}
-                    width={136}
-                    tick={{ fill: '#252432', fontSize: 12, fontWeight: 500 }}
+                    width={isMobileViewport ? 108 : 138}
+                    tick={{ fill: '#252432', fontSize: isMobileViewport ? 10.5 : 12, fontWeight: 500 }}
                   />
                   <Tooltip
+                    wrapperStyle={{ zIndex: 30, pointerEvents: 'none' }}
                     cursor={{ fill: '#FAFAFC', radius: 6 }}
                     content={<CategoryBarTooltip />}
                   />

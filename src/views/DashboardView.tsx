@@ -16,6 +16,11 @@ import {
   type GenerationRecord,
   type NavViewId,
 } from '../types/studio';
+import {
+  BLOG_POSTS,
+  getAudioSamplesByIds,
+  SEO_LANDING_PAGES,
+} from '../lib/seo-catalog';
 import type { ActiveAudioTrack } from '../components/MiniPlayerBar';
 import HERO_IMAGE from '../assets/images/hero_audio_studio_1797509606393.jpg';
 import IMG_VOICE from '../assets/images/voice_condenser_studio_1797509606591.jpg';
@@ -29,6 +34,7 @@ interface DashboardViewProps {
   isAuthenticated: boolean;
   isLoading: boolean;
   onNavigate: (view: NavViewId) => void;
+  onNavigatePath?: (path: string) => void;
   onPlayTrack: (track: ActiveAudioTrack) => void;
   onOpenInEditor: (track: ActiveAudioTrack) => void;
   onSignIn: () => void;
@@ -126,6 +132,7 @@ export function DashboardView({
   isAuthenticated,
   isLoading,
   onNavigate,
+  onNavigatePath,
   onPlayTrack,
   onOpenInEditor,
   onSignIn,
@@ -252,20 +259,20 @@ export function DashboardView({
       {/* Spacious Two-Column Editorial Hero */}
       <section className="rounded-2xl bg-white border border-[#ECECF1] overflow-hidden luxury-shadow">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-6 p-8 sm:p-10 lg:p-12 flex flex-col justify-between gap-8">
-            <div className="space-y-5">
-              <div className="flex items-center justify-between gap-4">
+          <div className="lg:col-span-6 p-5 sm:p-8 lg:p-12 flex flex-col justify-between gap-6 sm:gap-8">
+            <div className="space-y-4 sm:space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8175C9]">
                   AUDIOVERSE AI · Your Sound. Your Imagination.
                 </p>
                 <AnimatedStudioWave bars={14} compact />
               </div>
 
-              <h1 className="text-4xl sm:text-5xl font-semibold text-[#252432] tracking-[-0.035em] leading-[1.08]">
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-semibold text-[#252432] tracking-[-0.035em] leading-[1.08]">
                 Where Sound Becomes Art.
               </h1>
 
-              <p className="text-base text-[#777783] leading-[1.7] max-w-lg">
+              <p className="text-sm sm:text-base text-[#777783] leading-[1.7] max-w-lg">
                 Discover a new way to create voices, music and extraordinary audio experiences with intelligent AI.
               </p>
 
@@ -273,7 +280,7 @@ export function DashboardView({
                 <button
                   type="button"
                   onClick={() => onNavigate('tts')}
-                  className="px-6 py-3 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center gap-2 transition-colors whitespace-nowrap"
+                  className="flex-1 sm:flex-initial min-h-[44px] px-6 py-3 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
                 >
                   <span>Create Audio</span>
                   <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
@@ -285,14 +292,14 @@ export function DashboardView({
                       .getElementById('studio-suite')
                       ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }}
-                  className="px-6 py-3 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] hover:border-[#8175C9] text-sm font-medium text-[#252432] transition-colors whitespace-nowrap"
+                  className="flex-1 sm:flex-initial min-h-[44px] px-6 py-3 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] hover:border-[#8175C9] text-sm font-medium text-[#252432] transition-colors whitespace-nowrap"
                 >
                   Explore Studio
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-4 pt-6 border-t border-[#ECECF1]">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5 sm:pt-6 border-t border-[#ECECF1]">
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783]">
                   Multilingual
@@ -318,7 +325,7 @@ export function DashboardView({
             <StudioImage
               src={HERO_IMAGE}
               alt="Sunlit luxury audio mastering studio with brushed silver condenser microphone and pale oak acoustic walls"
-              aspectClass="aspect-[4/3] lg:aspect-auto lg:h-full min-h-[300px]"
+              aspectClass="aspect-[4/3] lg:aspect-auto lg:h-full min-h-[240px] sm:min-h-[300px]"
               className="rounded-xl border border-[#ECECF1]"
               priority
               caption="AUDIOVERSE Mastering Suite · Natural Acoustics & Multilingual Synthesis"
@@ -521,8 +528,8 @@ export function DashboardView({
       </section>
 
       {/* Usage Chart + Favorite Voices */}
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 rounded-2xl bg-white border border-[#ECECF1] p-6 luxury-shadow">
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6">
+        <div className="lg:col-span-2 rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 luxury-shadow">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <div>
               <h2 className="text-base font-medium text-[#252432]">7-Day Studio Activity</h2>
@@ -542,7 +549,7 @@ export function DashboardView({
             </div>
           </div>
 
-          <div className="grid grid-cols-7 gap-3 items-end h-40 pt-2">
+          <div className="grid grid-cols-7 gap-1.5 sm:gap-3 items-end h-40 pt-2">
             {(stats?.dailyCounts ?? [
               { date: '1', label: 'Mon', tts: 0, sfx: 0, mix: 0 },
               { date: '2', label: 'Tue', tts: 0, sfx: 0, mix: 0 },
@@ -658,7 +665,7 @@ export function DashboardView({
             onNavigate={onNavigate}
           />
         ) : (
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 luxury-shadow">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-5 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 luxury-shadow">
             <div className="space-y-1">
               <p className="text-sm font-semibold text-[#252432]">
                 Sign in to track live AI credit analytics
@@ -670,7 +677,7 @@ export function DashboardView({
             <button
               type="button"
               onClick={onSignIn}
-              className="px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white shrink-0"
+              className="min-h-[44px] sm:min-h-0 px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white shrink-0"
             >
               Sign in with Google
             </button>
@@ -796,6 +803,94 @@ export function DashboardView({
             </div>
           )}
         </div>
+      </section>
+
+      {/* Public SEO Audio Samples & Regional Language Guides */}
+      <section aria-labelledby="public-samples-guides" className="rounded-2xl bg-white border border-[#ECECF1] p-6 sm:p-8 space-y-6 luxury-shadow">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#8175C9]">
+              Audio Samples & Guides
+            </p>
+            <h2
+              id="public-samples-guides"
+              className="text-xl sm:text-2xl font-semibold text-[#252432] tracking-[-0.02em] mt-1"
+            >
+              Indian Voice Samples & Regional Guides
+            </h2>
+          </div>
+          <a
+            href="/blog"
+            onClick={(e) => {
+              if (onNavigatePath) {
+                e.preventDefault();
+                onNavigatePath('/blog');
+              }
+            }}
+            className="text-xs font-medium text-[#8175C9] hover:text-[#6E62B6] flex items-center gap-1 self-start sm:self-auto"
+          >
+            <span>Explore Editorial Blog</span>
+            <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.6} />
+          </a>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {getAudioSamplesByIds(['hindi-news', 'odia-story', 'podcast-dual', 'devotional-bell']).map(
+            (sample) => (
+              <figure
+                key={sample.id}
+                className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <p className="text-[11px] text-[#777783]">
+                    {sample.languageLabel} · {sample.durationSec.toFixed(1)}s
+                  </p>
+                  <p className="text-xs font-semibold text-[#252432]">{sample.title}</p>
+                </div>
+                <audio
+                  controls
+                  preload="none"
+                  src={sample.src}
+                  aria-label={sample.alt}
+                  className="w-full h-9"
+                />
+              </figure>
+            ),
+          )}
+        </div>
+
+        <nav aria-label="Indian audio guides directory" className="pt-4 border-t border-[#ECECF1] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-2 text-xs">
+          {SEO_LANDING_PAGES.map((landing) => (
+            <a
+              key={landing.id}
+              href={landing.path}
+              onClick={(e) => {
+                if (onNavigatePath) {
+                  e.preventDefault();
+                  onNavigatePath(landing.path);
+                }
+              }}
+              className="text-[#777783] hover:text-[#8175C9] transition-colors truncate py-1"
+            >
+              {landing.primaryKeyword}
+            </a>
+          ))}
+          {BLOG_POSTS.slice(0, 4).map((post) => (
+            <a
+              key={post.slug}
+              href={post.path}
+              onClick={(e) => {
+                if (onNavigatePath) {
+                  e.preventDefault();
+                  onNavigatePath(post.path);
+                }
+              }}
+              className="text-[#777783] hover:text-[#8175C9] transition-colors truncate py-1"
+            >
+              {post.title}
+            </a>
+          ))}
+        </nav>
       </section>
     </div>
   );

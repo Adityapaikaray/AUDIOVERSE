@@ -96,12 +96,25 @@ export const creditTransactions = pgTable('credit_transactions', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const conversionEvents = pgTable('conversion_events', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  eventType: text('event_type').notNull(), // 'user_registered' | 'generation_success' | 'seo_landing_cta'
+  toolId: text('tool_id').notNull().default('studio'),
+  language: text('language').notNull().default('en-IN'),
+  creditsUsed: integer('credits_used').notNull().default(0),
+  sourcePath: text('source_path').notNull().default('/'),
+  metadataJson: text('metadata_json').notNull().default('{}'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   projects: many(projects),
   generations: many(generations),
   favoriteVoices: many(favoriteVoices),
   customVoices: many(customVoices),
   creditTransactions: many(creditTransactions),
+  conversionEvents: many(conversionEvents),
 }));
 
 export const projectsRelations = relations(projects, ({ one, many }) => ({
@@ -122,3 +135,11 @@ export const generationsRelations = relations(generations, ({ one }) => ({
     references: [projects.id],
   }),
 }));
+
+export const conversionEventsRelations = relations(conversionEvents, ({ one }) => ({
+  user: one(users, {
+    fields: [conversionEvents.userId],
+    references: [users.id],
+  }),
+}));
+

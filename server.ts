@@ -20,6 +20,7 @@ import {
   getGenerationsForUser,
   getOrCreateUser,
   getProjectsForUser,
+  recordConversionEvent,
   refundCreditsAtomically,
   toggleFavoriteVoice,
 } from './src/db/repository.ts';
@@ -33,6 +34,12 @@ import {
 } from './src/server/ai-providers.ts';
 import { checkRateLimit } from './src/server/rate-limit.ts';
 import {
+  BLOG_POSTS,
+  PRIVATE_NOINDEX_PATHS,
+  getPublicSitemapPaths,
+  getRouteSeoMetadata,
+} from './src/lib/seo-catalog.ts';
+import {
   CREDIT_USAGE_CATEGORIES,
   LANGUAGES,
   SFX_CATEGORIES,
@@ -43,7 +50,223 @@ import {
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', true);
 app.use(express.json({ limit: '15mb' }));
+
+function resolveCanonicalOrigin(req: express.Request): string {
+  const configured = process.env.CANONICAL_ORIGIN?.trim().replace(/\/+$/, '');
+  if (configured && configured.startsWith('http')) return configured;
+  const appUrl = process.env.APP_URL?.trim().replace(/\/+$/, '');
+  if (appUrl && appUrl.startsWith('http') && appUrl !== 'MY_APP_URL') return appUrl;
+  const proto = req.headers['x-forwarded-proto']?.toString().split(',')[0]?.trim() || req.protocol || 'http';
+  const host = req.get('host') || 'localhost:3000';
+  return `${proto}://${host}`;
+}
+
+function extractRefererPath(req: express.Request): string {
+  const ref = req.get('referer');
+  if (!ref) return '/';
+  try {
+    return new URL(ref).pathname || '/';
+  } catch {
+    return '/';
+  }
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeAttr(text: string): string {
+  return escapeHtml(text).replace(/"/g, '&quot;');
+}
+
+function injectRouteSeoHtml(
+  html: string,
+  pathname: string,
+  canonicalOrigin: string,
+): { html: string; isNoIndex: boolean } {
+  const meta = getRouteSeoMetadata(pathname, canonicalOrigin);
+  const verificationToken = process.env.GOOGLE_SITE_VERIFICATION?.trim() || '';
+
+  const headTags: string[] = [
+    `<title>${escapeHtml(meta.title)}</title>`,
+    `<meta name="description" content="${escapeAttr(meta.description)}" />`,
+    `<meta name="robots" content="${escapeAttr(meta.robots)}" />`,
+    ...(meta.keywords.length > 0
+      ? [`<meta name="keywords" content="${escapeAttr(meta.keywords.join(', '))}" />`]
+      : []),
+    ...(verificationToken
+      ? [`<meta name="google-site-verification" content="${escapeAttr(verificationToken)}" />`]
+      : []),
+    `<link rel="canonical" href="${escapeAttr(meta.canonicalUrl)}" />`,
+    `<meta property="og:title" content="${escapeAttr(meta.title)}" />`,
+    `<meta property="og:description" content="${escapeAttr(meta.description)}" />`,
+    `<meta property="og:type" content="${meta.ogType}" />`,
+    `<meta property="og:url" content="${escapeAttr(meta.canonicalUrl)}" />`,
+    `<meta property="og:site_name" content="AUDIOVERSE AI" />`,
+    `<meta property="og:image" content="${escapeAttr(meta.ogImageUrl)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escapeAttr(meta.title)}" />`,
+    `<meta name="twitter:description" content="${escapeAttr(meta.description)}" />`,
+    `<meta name="twitter:image" content="${escapeAttr(meta.ogImageUrl)}" />`,
+    ...meta.jsonLdPayloads.map(
+      (payload) =>
+        `<script type="application/ld+json" data-audioverse-seo="true">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script>`,
+    ),
+  ];
+
+  const samplesHtml =
+    meta.samples.length > 0
+      ? `<section aria-label="Verified Audio Samples">${meta.samples
+          .map(
+            (s) =>
+              `<figure><figcaption>${escapeHtml(s.title)} — ${escapeHtml(s.caption)}</figcaption><audio controls preload="none" src="${escapeAttr(s.src)}" title="${escapeAttr(s.alt)}">Your browser does not support audio playback.</audio><p>${escapeHtml(s.transcript)}</p></figure>`,
+          )
+          .join('')}</section>`
+      : '';
+
+  const faqsHtml =
+    meta.faqs.length > 0
+      ? `<section aria-label="Frequently Asked Questions"><h2>Frequently Asked Questions</h2>${meta.faqs
+          .map(
+            (f) =>
+              `<article><h3>${escapeHtml(f.question)}</h3><p>${escapeHtml(f.answer)}</p></article>`,
+          )
+          .join('')}</section>`
+      : '';
+
+  const blogIndexHtml =
+    meta.canonicalPath === '/blog'
+      ? `<section aria-label="Editorial Tutorials">${BLOG_POSTS.map(
+          (post) =>
+            `<article><h2><a href="${escapeAttr(post.path)}">${escapeHtml(post.title)}</a></h2><p>${escapeHtml(post.excerpt)}</p></article>`,
+        ).join('')}</section>`
+      : '';
+
+  const linksHtml =
+    meta.internalLinks.length > 0
+      ? `<nav aria-label="Related Indian AI Audio Guides"><ul>${meta.internalLinks
+          .map((lnk) => `<li><a href="${escapeAttr(lnk.href)}">${escapeHtml(lnk.label)}</a></li>`)
+          .join('')}</ul></nav>`
+      : '';
+
+  const semanticShell = `<main data-seo-prerender="true"><h1>${escapeHtml(meta.h1)}</h1><p>${escapeHtml(meta.intro)}</p>${samplesHtml}${blogIndexHtml}${faqsHtml}${linksHtml}</main>`;
+
+  let out = html.replace(
+    /<!--SEO_HEAD_START-->[\s\S]*?<!--SEO_HEAD_END-->/,
+    `<!--SEO_HEAD_START-->\n    ${headTags.join('\n    ')}\n    <!--SEO_HEAD_END-->`,
+  );
+
+  out = out.replace('<div id="root"></div>', `<div id="root">${semanticShell}</div>`);
+
+  return {
+    html: out,
+    isNoIndex: meta.robots === 'noindex, nofollow',
+  };
+}
+
+// Duplicate domain & trailing-slash 301 canonicalization for crawlable HTML routes
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    next();
+    return;
+  }
+
+  const reqPath = req.path;
+  if (
+    reqPath.startsWith('/api/') ||
+    reqPath.startsWith('/samples/') ||
+    reqPath.startsWith('/assets/') ||
+    reqPath.startsWith('/@') ||
+    reqPath.startsWith('/src/') ||
+    reqPath === '/robots.txt' ||
+    reqPath === '/sitemap.xml'
+  ) {
+    next();
+    return;
+  }
+
+  const hostHeader = (req.get('host') || '').toLowerCase();
+  const hostname = hostHeader.split(':')[0];
+  const canonicalOrigin = resolveCanonicalOrigin(req);
+  const redirectHosts = (process.env.CANONICAL_REDIRECT_HOSTS || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (redirectHosts.includes(hostname)) {
+    try {
+      const targetUrl = new URL(req.originalUrl, canonicalOrigin);
+      if (targetUrl.hostname.toLowerCase() !== hostname) {
+        res.redirect(301, targetUrl.toString());
+        return;
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  } else if (hostname.startsWith('www.') && !hostname.includes('localhost')) {
+    const apexHost = hostHeader.replace(/^www\./i, '');
+    const proto =
+      req.headers['x-forwarded-proto']?.toString().split(',')[0]?.trim() || req.protocol || 'https';
+    res.redirect(301, `${proto}://${apexHost}${req.originalUrl}`);
+    return;
+  }
+
+  if (reqPath.length > 1 && reqPath.endsWith('/') && !/\.[a-zA-Z0-9]+\/$/.test(reqPath)) {
+    const normalizedPath = reqPath.replace(/\/+$/, '');
+    const queryIdx = req.originalUrl.indexOf('?');
+    const qs = queryIdx >= 0 ? req.originalUrl.slice(queryIdx) : '';
+    res.redirect(301, `${normalizedPath}${qs}`);
+    return;
+  }
+
+  next();
+});
+
+app.get('/robots.txt', (req, res) => {
+  const canonicalOrigin = resolveCanonicalOrigin(req);
+  const lines = [
+    'User-agent: *',
+    'Allow: /',
+    'Allow: /samples/',
+    'Disallow: /api/',
+    ...Array.from(PRIVATE_NOINDEX_PATHS).map((p) => `Disallow: ${p}`),
+    '',
+    `Sitemap: ${canonicalOrigin}/sitemap.xml`,
+    '',
+  ];
+  res.type('text/plain; charset=utf-8').send(lines.join('\n'));
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const canonicalOrigin = resolveCanonicalOrigin(req);
+  const entries = getPublicSitemapPaths();
+  const xml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...entries.map(
+      (entry) =>
+        `  <url><loc>${escapeHtml(`${canonicalOrigin}${entry.path}`)}</loc><lastmod>${entry.lastmod}</lastmod><changefreq>${entry.changefreq}</changefreq><priority>${entry.priority}</priority></url>`,
+    ),
+    '</urlset>',
+  ].join('\n');
+
+  res.type('application/xml; charset=utf-8').send(xml);
+});
+
+app.get(/^\/google([a-zA-Z0-9]+)\.html$/, (req, res, next) => {
+  const expectedFile = process.env.GOOGLE_SITE_VERIFICATION_FILE?.trim();
+  const requestedFile = req.path.replace(/^\/+/, '');
+  if (expectedFile && expectedFile === requestedFile) {
+    res.type('text/plain; charset=utf-8').send(`google-site-verification: ${expectedFile}`);
+    return;
+  }
+  next();
+});
 
 const ALLOWED_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
 const ALLOWED_LANGUAGES = new Set(LANGUAGES.map((l) => l.code));
@@ -64,7 +287,13 @@ async function syncAuthenticatedUser(req: AuthRequest) {
   const email = req.user!.email ?? `${uid}@audioverse.local`;
   const displayName = typeof req.user!.name === 'string' ? req.user!.name : undefined;
   const photoUrl = typeof req.user!.picture === 'string' ? req.user!.picture : undefined;
-  return getOrCreateUser({ uid, email, displayName, photoUrl });
+  return getOrCreateUser({
+    uid,
+    email,
+    displayName,
+    photoUrl,
+    sourcePath: extractRefererPath(req),
+  });
 }
 
 app.get('/api/studio/bootstrap', requireAuth, async (req: AuthRequest, res) => {
@@ -96,6 +325,73 @@ app.get('/api/analytics/credits', requireAuth, async (req: AuthRequest, res) => 
     console.error('Credit analytics route error:', error);
     const message = error instanceof Error ? error.message : 'Failed to fetch credit analytics.';
     res.status(500).json({ error: message });
+  }
+});
+
+const ALLOWED_CONVERSION_EVENTS = new Set([
+  'user_registered',
+  'generation_success',
+  'seo_landing_cta',
+]);
+
+app.post('/api/analytics/conversion', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    const {
+      eventType,
+      toolId = 'studio',
+      language = 'en-IN',
+      creditsUsed = 0,
+      sourcePath = '/',
+      metadata = {},
+    } = req.body ?? {};
+    if (typeof eventType !== 'string' || !ALLOWED_CONVERSION_EVENTS.has(eventType)) {
+      res.status(400).json({ error: 'Invalid conversion event type.' });
+      return;
+    }
+    const saved = await recordConversionEvent({
+      userId: user.id,
+      eventType: eventType as 'user_registered' | 'generation_success' | 'seo_landing_cta',
+      toolId: typeof toolId === 'string' ? toolId : 'studio',
+      language: typeof language === 'string' ? language : 'en-IN',
+      creditsUsed: Number(creditsUsed) || 0,
+      sourcePath: typeof sourcePath === 'string' ? sourcePath : '/',
+      metadata: typeof metadata === 'object' && metadata !== null ? metadata : {},
+    });
+    res.json({ recorded: Boolean(saved), eventId: saved?.id ?? null });
+  } catch (error: unknown) {
+    console.error('Authenticated conversion analytics error:', error);
+    res.status(500).json({ error: 'Failed to record conversion event.' });
+  }
+});
+
+app.post('/api/analytics/conversion-public', async (req, res) => {
+  try {
+    const clientIp = req.ip || 'unknown';
+    const rate = checkRateLimit(`conv_pub:${clientIp}`, 25, 60_000);
+    if (!rate.allowed) {
+      res.status(429).json({ error: 'Too many conversion pings.' });
+      return;
+    }
+    const { eventType, toolId = 'studio', language = 'en-IN', sourcePath = '/', metadata = {} } =
+      req.body ?? {};
+    if (eventType !== 'seo_landing_cta') {
+      res.status(400).json({ error: 'Only seo_landing_cta is allowed for public tracking.' });
+      return;
+    }
+    const saved = await recordConversionEvent({
+      userId: null,
+      eventType: 'seo_landing_cta',
+      toolId: typeof toolId === 'string' ? toolId : 'studio',
+      language: typeof language === 'string' ? language : 'en-IN',
+      creditsUsed: 0,
+      sourcePath: typeof sourcePath === 'string' ? sourcePath : '/',
+      metadata: typeof metadata === 'object' && metadata !== null ? metadata : {},
+    });
+    res.json({ recorded: Boolean(saved), eventId: saved?.id ?? null });
+  } catch (error: unknown) {
+    console.error('Public conversion analytics error:', error);
+    res.status(500).json({ error: 'Failed to record CTA conversion.' });
   }
 });
 
@@ -247,6 +543,16 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
         }),
       });
 
+      void recordConversionEvent({
+        userId: user.id,
+        eventType: 'generation_success',
+        toolId: 'tts',
+        language: cleanLanguage,
+        creditsUsed: creditCost,
+        sourcePath: extractRefererPath(req),
+        metadata: { mode, voice, analyticsCategory: validAnalyticsCategory || 'TTS' },
+      });
+
       res.json({
         generation: saved,
         creditsBalance: debitedUser.creditsBalance,
@@ -309,6 +615,16 @@ app.post('/api/sfx/recipe', requireAuth, async (req: AuthRequest, res) => {
         prompt: prompt.trim(),
         category: validCategory,
         durationSec: numericDuration,
+      });
+
+      void recordConversionEvent({
+        userId: user.id,
+        eventType: 'generation_success',
+        toolId: 'sfx',
+        language: 'en-IN',
+        creditsUsed: creditCost,
+        sourcePath: extractRefererPath(req),
+        metadata: { category: validCategory, durationSec: numericDuration },
       });
 
       res.json({
@@ -390,6 +706,15 @@ app.post('/api/audio/transcribe', requireAuth, async (req: AuthRequest, res) => 
         mimeType: safeMime,
         includeTimestamps: Boolean(includeTimestamps),
         languageHint: typeof languageHint === 'string' ? languageHint.slice(0, 80) : '',
+      });
+
+      void recordConversionEvent({
+        userId: user.id,
+        eventType: 'generation_success',
+        toolId: 'audio_transcription',
+        language: typeof languageHint === 'string' && languageHint ? languageHint : 'en-IN',
+        creditsUsed: creditCost,
+        sourcePath: extractRefererPath(req),
       });
 
       res.json({
@@ -531,6 +856,16 @@ app.post('/api/generations/save-audio', requireAuth, async (req: AuthRequest, re
       creditsUsed: Math.max(0, Math.min(50, Number(creditsUsed) || 0)),
       audioBase64,
       metadataJson: typeof metadataJson === 'string' ? metadataJson.slice(0, 4000) : '{}',
+    });
+
+    void recordConversionEvent({
+      userId: user.id,
+      eventType: 'generation_success',
+      toolId: type,
+      language: 'en-IN',
+      creditsUsed: Math.max(0, Math.min(50, Number(creditsUsed) || 0)),
+      sourcePath: extractRefererPath(req),
+      metadata: { category: typeof category === 'string' ? category : '' },
     });
 
     res.json({ generation: saved });
@@ -729,7 +1064,22 @@ app.get('/api/admin/overview', requireAuth, async (req: AuthRequest, res) => {
       return;
     }
     const overview = await getAdminOverview();
-    res.json(overview);
+    const canonicalOrigin = resolveCanonicalOrigin(req);
+    const verificationToken = process.env.GOOGLE_SITE_VERIFICATION?.trim() ?? '';
+    const verificationFile = process.env.GOOGLE_SITE_VERIFICATION_FILE?.trim() ?? '';
+    const gaMeasurementId = process.env.VITE_GA_MEASUREMENT_ID?.trim() ?? '';
+    res.json({
+      ...overview,
+      seoConfig: {
+        canonicalOrigin,
+        googleSiteVerificationConfigured: Boolean(verificationToken),
+        googleSiteVerificationFile: verificationFile || null,
+        gaMeasurementConfigured: Boolean(gaMeasurementId),
+        sitemapUrl: `${canonicalOrigin}/sitemap.xml`,
+        robotsUrl: `${canonicalOrigin}/robots.txt`,
+        indexedRoutesCount: getPublicSitemapPaths().length,
+      },
+    });
   } catch (error: unknown) {
     console.error('Admin overview route error:', error);
     res.status(500).json({ error: 'Failed to fetch admin overview.' });
@@ -771,25 +1121,63 @@ app.post('/api/admin/credits', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
+function isNonHtmlAssetPath(reqPath: string): boolean {
+  if (reqPath.startsWith('/api/') || reqPath.startsWith('/@') || reqPath.startsWith('/src/')) {
+    return true;
+  }
+  return /\.[a-zA-Z0-9]{1,8}$/.test(reqPath) && !reqPath.endsWith('.html');
+}
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
     app.use(vite.middlewares);
+
+    app.get('*', async (req, res, next) => {
+      if (isNonHtmlAssetPath(req.path)) {
+        next();
+        return;
+      }
+      try {
+        const indexPath = path.resolve(process.cwd(), 'index.html');
+        const rawHtml = fs.readFileSync(indexPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const canonicalOrigin = resolveCanonicalOrigin(req);
+        const { html, isNoIndex } = injectRouteSeoHtml(transformed, req.path, canonicalOrigin);
+        if (isNoIndex) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      const indexFile = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
-      } else {
-        res.status(404).send('Build output not found');
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res, next) => {
+      if (isNonHtmlAssetPath(req.path)) {
+        next();
+        return;
       }
+      const indexFile = path.join(distDir, 'index.html');
+      if (!fs.existsSync(indexFile)) {
+        res.status(404).send('Build output not found');
+        return;
+      }
+      const rawHtml = fs.readFileSync(indexFile, 'utf-8');
+      const canonicalOrigin = resolveCanonicalOrigin(req);
+      const { html, isNoIndex } = injectRouteSeoHtml(rawHtml, req.path, canonicalOrigin);
+      if (isNoIndex) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      }
+      res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(html);
     });
   }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Download,
   Layers,
   Loader2,
@@ -8,7 +9,10 @@ import {
   RotateCcw,
   Save,
   Scissors,
+  Sliders,
   Upload,
+  Volume2,
+  ZoomIn,
 } from 'lucide-react';
 import { authFetch } from '../lib/firebase';
 import {
@@ -57,6 +61,8 @@ export function EditorView({
   const [fadeInSec, setFadeInSec] = useState(0.15);
   const [fadeOutSec, setFadeOutSec] = useState(0.4);
   const [projectId, setProjectId] = useState('');
+  const [zoomLevel, setZoomLevel] = useState<1 | 2 | 4>(1);
+  const [openMobilePanel, setOpenMobilePanel] = useState<'trim' | 'fade' | 'mixer' | null>('trim');
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -99,7 +105,7 @@ export function EditorView({
     setTrimEndSec(dur);
     setCurrentTime(0);
     setExportedBase64('');
-    setPrimaryPeaks(extractWaveformPeaks(buffer, 120));
+    setPrimaryPeaks(extractWaveformPeaks(buffer, 140));
   };
 
   useEffect(() => {
@@ -289,9 +295,9 @@ export function EditorView({
   };
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
+    <div className="space-y-6 sm:space-y-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="min-w-0">
           <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#8175C9]">
             Precision Waveform Mastering
           </p>
@@ -303,12 +309,12 @@ export function EditorView({
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             disabled={!primaryBuffer || isExporting}
             onClick={() => handleRenderMix(true)}
-            className="px-4 py-2.5 rounded-xl bg-white border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap luxury-shadow"
+            className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-4 py-2.5 rounded-xl bg-white border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap luxury-shadow"
           >
             {isExporting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8175C9]" />
@@ -321,7 +327,7 @@ export function EditorView({
             type="button"
             disabled={!primaryBuffer || isExporting}
             onClick={() => handleRenderMix(false)}
-            className="px-4 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white flex items-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap"
+            className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-4 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
             <span>Export Master WAV</span>
@@ -330,11 +336,11 @@ export function EditorView({
       </div>
 
       {/* Track Source Loaders */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-5 space-y-3 luxury-shadow">
-          <div className="flex items-center justify-between">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-5 space-y-3 luxury-shadow">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#252432]">Track 1 · Primary Audio</span>
-            <label className="text-xs font-medium text-[#8175C9] hover:text-[#6E62B6] cursor-pointer flex items-center gap-1">
+            <label className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#8175C9] hover:text-[#6E62B6] cursor-pointer flex items-center gap-1.5 transition-colors">
               <Upload className="w-3.5 h-3.5" strokeWidth={1.6} />
               <span>Upload File</span>
               <input
@@ -348,7 +354,7 @@ export function EditorView({
           <select
             value=""
             onChange={(e) => handleLoadLibraryPrimary(e.target.value)}
-            className="w-full rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2.5 text-xs text-[#252432] focus:outline-none focus:border-[#8175C9]"
+            className="w-full min-h-[42px] rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2.5 text-xs text-[#252432] focus:outline-none focus:border-[#8175C9]"
           >
             <option value="">Load a clip from Generation History...</option>
             {generations
@@ -361,12 +367,12 @@ export function EditorView({
           </select>
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-5 space-y-3 luxury-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#252432]">
-              Track 2 · Background Mix Layer ({bgTitle})
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-5 space-y-3 luxury-shadow">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#252432] truncate max-w-[220px] sm:max-w-none">
+              Track 2 · Background Mix ({bgTitle})
             </span>
-            <label className="text-xs font-medium text-[#B99A70] hover:text-[#9C7F58] cursor-pointer flex items-center gap-1">
+            <label className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B99A70] text-xs font-medium text-[#B99A70] hover:text-[#9C7F58] cursor-pointer flex items-center gap-1.5 transition-colors">
               <Upload className="w-3.5 h-3.5" strokeWidth={1.6} />
               <span>Upload Layer</span>
               <input
@@ -380,7 +386,7 @@ export function EditorView({
           <select
             value=""
             onChange={(e) => handleLoadLibraryBg(e.target.value)}
-            className="w-full rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2.5 text-xs text-[#252432] focus:outline-none focus:border-[#8175C9]"
+            className="w-full min-h-[42px] rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2.5 text-xs text-[#252432] focus:outline-none focus:border-[#8175C9]"
           >
             <option value="">Optional: Mix with SFX or background audio...</option>
             {generations
@@ -395,19 +401,21 @@ export function EditorView({
       </div>
 
       {/* Main Waveform Timeline */}
-      <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 luxury-shadow">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 flex-1">
+      <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 sm:space-y-5 luxury-shadow">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
             <input
               type="text"
               value={trackTitle}
               onChange={(e) => setTrackTitle(e.target.value)}
-              className="rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2 text-sm font-medium text-[#252432] focus:outline-none focus:border-[#8175C9] max-w-xs w-full"
+              aria-label="Mix title"
+              className="min-h-[40px] rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2 text-sm font-medium text-[#252432] focus:outline-none focus:border-[#8175C9] sm:max-w-xs w-full"
             />
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2 text-xs text-[#252432] focus:outline-none focus:border-[#8175C9]"
+              aria-label="Assign mix to project"
+              className="min-h-[40px] rounded-xl bg-[#F8F8FB] border border-[#ECECF1] px-3.5 py-2 text-xs text-[#252432] focus:outline-none focus:border-[#8175C9] w-full sm:w-auto"
             >
               <option value="">No project</option>
               {projects.map((p) => (
@@ -417,30 +425,62 @@ export function EditorView({
               ))}
             </select>
           </div>
-          <span className="text-xs font-mono-tabular text-[#777783]">
-            Selected window: {Math.max(0, trimEndSec - trimStartSec).toFixed(2)}s /{' '}
-            {primaryDuration.toFixed(2)}s
-          </span>
+
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3">
+            <span className="text-xs font-mono-tabular text-[#777783]">
+              Window: {Math.max(0, trimEndSec - trimStartSec).toFixed(2)}s /{' '}
+              {primaryDuration.toFixed(2)}s
+            </span>
+
+            {primaryBuffer && (
+              <div
+                className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#F8F8FB] border border-[#ECECF1]"
+                role="group"
+                aria-label="Timeline zoom"
+              >
+                <span className="px-1.5 text-[#777783]" aria-hidden="true">
+                  <ZoomIn className="w-3.5 h-3.5" strokeWidth={1.6} />
+                </span>
+                {([1, 2, 4] as const).map((zoom) => (
+                  <button
+                    key={zoom}
+                    type="button"
+                    onClick={() => setZoomLevel(zoom)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-mono-tabular font-medium transition-colors ${
+                      zoomLevel === zoom
+                        ? 'bg-white text-[#8175C9] border border-[#ECECF1]'
+                        : 'text-[#777783] hover:text-[#252432]'
+                    }`}
+                  >
+                    {zoom}x
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="rounded-xl bg-[#F8F8FB] border border-[#ECECF1] p-4">
+        {/* Dedicated horizontal scroll container strictly inside waveform timeline when zoomed */}
+        <div className="rounded-xl bg-[#F8F8FB] border border-[#ECECF1] p-3 sm:p-4 overflow-x-auto">
           {primaryBuffer ? (
-            <WaveformCanvas
-              peaks={primaryPeaks}
-              durationSec={primaryDuration}
-              currentTimeSec={currentTime}
-              trimStartSec={trimStartSec}
-              trimEndSec={trimEndSec}
-              height={128}
-              onSeek={(sec) => {
-                setCurrentTime(sec);
-                if (isPlaying) startPreviewAt(sec);
-              }}
-            />
+            <div style={{ width: `${zoomLevel * 100}%`, minWidth: '100%' }}>
+              <WaveformCanvas
+                peaks={primaryPeaks}
+                durationSec={primaryDuration}
+                currentTimeSec={currentTime}
+                trimStartSec={trimStartSec}
+                trimEndSec={trimEndSec}
+                height={128}
+                onSeek={(sec) => {
+                  setCurrentTime(sec);
+                  if (isPlaying) startPreviewAt(sec);
+                }}
+              />
+            </div>
           ) : (
-            <div className="h-[128px] flex flex-col items-center justify-center text-center gap-2">
+            <div className="h-[128px] flex flex-col items-center justify-center text-center gap-2 px-3">
               <Layers className="w-6 h-6 text-[#B6A8E8]" strokeWidth={1.5} />
-              <p className="text-sm text-[#777783]">
+              <p className="text-xs sm:text-sm text-[#777783]">
                 Select a generated clip above or upload an audio file to edit its waveform.
               </p>
             </div>
@@ -449,7 +489,7 @@ export function EditorView({
 
         {primaryBuffer && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() =>
@@ -457,7 +497,7 @@ export function EditorView({
                     ? stopPreview()
                     : startPreviewAt(currentTime < trimStartSec ? trimStartSec : currentTime)
                 }
-                className="px-4 py-2 rounded-xl bg-[#252432] hover:bg-[#8175C9] text-xs font-medium text-white flex items-center gap-1.5 transition-colors"
+                className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl bg-[#252432] hover:bg-[#8175C9] text-xs font-medium text-white flex items-center justify-center gap-1.5 transition-colors"
               >
                 {isPlaying ? (
                   <Pause className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -475,12 +515,13 @@ export function EditorView({
                   setFadeInSec(0.15);
                   setFadeOutSec(0.4);
                   setPrimaryGain(1.0);
+                  setZoomLevel(1);
                   setCurrentTime(0);
                 }}
-                className="px-3.5 py-2 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center gap-1.5"
+                className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center justify-center gap-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5 text-[#777783]" strokeWidth={1.6} />
-                <span>Reset Edits</span>
+                <span>Reset</span>
               </button>
             </div>
 
@@ -493,132 +534,183 @@ export function EditorView({
         )}
       </div>
 
-      {/* Trim, Fades & Mix Controls */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[#252432]">
-            <Scissors className="w-4 h-4 text-[#8175C9]" strokeWidth={1.6} />
-            <span>Trim & Cut Region</span>
-          </div>
-          <div>
-            <div className="flex justify-between text-xs mb-1.5">
-              <span className="text-[#777783]">Start Trim</span>
-              <span className="font-mono-tabular font-medium text-[#252432]">
-                {trimStartSec.toFixed(2)}s
-              </span>
-            </div>
-            <input
-              type="range"
-              disabled={!primaryBuffer}
-              min={0}
-              max={Math.max(0.1, trimEndSec - 0.1)}
-              step={0.05}
-              value={trimStartSec}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setTrimStartSec(v);
-                if (currentTime < v) setCurrentTime(v);
-              }}
-              className="studio-slider w-full"
+      {/* Trim, Fades & Mix Controls (Accordion on mobile, 3-col grid on tablet/desktop) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+        {/* Trim & Cut */}
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 luxury-shadow">
+          <button
+            type="button"
+            onClick={() => setOpenMobilePanel((p) => (p === 'trim' ? null : 'trim'))}
+            className="w-full md:pointer-events-none flex items-center justify-between gap-2 text-sm font-semibold text-[#252432] min-h-[36px] md:min-h-0"
+          >
+            <span className="flex items-center gap-2">
+              <Scissors className="w-4 h-4 text-[#8175C9]" strokeWidth={1.6} />
+              <span>Trim & Cut Region</span>
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-[#777783] md:hidden transition-transform ${
+                openMobilePanel === 'trim' ? 'rotate-180' : ''
+              }`}
             />
-          </div>
-          <div>
-            <div className="flex justify-between text-xs mb-1.5">
-              <span className="text-[#777783]">End Trim</span>
-              <span className="font-mono-tabular font-medium text-[#252432]">
-                {trimEndSec.toFixed(2)}s
-              </span>
+          </button>
+
+          <div className={`${openMobilePanel === 'trim' ? 'block' : 'hidden'} md:block space-y-4 pt-4`}>
+            <div>
+              <div className="flex justify-between text-xs mb-1.5">
+                <span className="text-[#777783]">Start Trim</span>
+                <span className="font-mono-tabular font-medium text-[#252432]">
+                  {trimStartSec.toFixed(2)}s
+                </span>
+              </div>
+              <input
+                type="range"
+                disabled={!primaryBuffer}
+                min={0}
+                max={Math.max(0.1, trimEndSec - 0.1)}
+                step={0.05}
+                value={trimStartSec}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setTrimStartSec(v);
+                  if (currentTime < v) setCurrentTime(v);
+                }}
+                className="studio-slider w-full"
+              />
             </div>
-            <input
-              type="range"
-              disabled={!primaryBuffer}
-              min={Math.min(primaryDuration, trimStartSec + 0.1)}
-              max={Math.max(0.1, primaryDuration)}
-              step={0.05}
-              value={trimEndSec}
-              onChange={(e) => setTrimEndSec(Number(e.target.value))}
-              className="studio-slider w-full"
-            />
+            <div>
+              <div className="flex justify-between text-xs mb-1.5">
+                <span className="text-[#777783]">End Trim</span>
+                <span className="font-mono-tabular font-medium text-[#252432]">
+                  {trimEndSec.toFixed(2)}s
+                </span>
+              </div>
+              <input
+                type="range"
+                disabled={!primaryBuffer}
+                min={Math.min(primaryDuration, trimStartSec + 0.1)}
+                max={Math.max(0.1, primaryDuration)}
+                step={0.05}
+                value={trimEndSec}
+                onChange={(e) => setTrimEndSec(Number(e.target.value))}
+                className="studio-slider w-full"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
-          <div className="text-sm font-semibold text-[#252432]">Fade Envelopes</div>
-          <div>
-            <div className="flex justify-between text-xs mb-1.5">
-              <span className="text-[#777783]">Fade In</span>
-              <span className="font-mono-tabular font-medium text-[#252432]">
-                {fadeInSec.toFixed(2)}s
-              </span>
-            </div>
-            <input
-              type="range"
-              disabled={!primaryBuffer}
-              min={0}
-              max={3}
-              step={0.05}
-              value={fadeInSec}
-              onChange={(e) => setFadeInSec(Number(e.target.value))}
-              className="studio-slider w-full"
+        {/* Fade Envelopes */}
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 luxury-shadow">
+          <button
+            type="button"
+            onClick={() => setOpenMobilePanel((p) => (p === 'fade' ? null : 'fade'))}
+            className="w-full md:pointer-events-none flex items-center justify-between gap-2 text-sm font-semibold text-[#252432] min-h-[36px] md:min-h-0"
+          >
+            <span className="flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-[#8175C9]" strokeWidth={1.6} />
+              <span>Fade Envelopes</span>
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-[#777783] md:hidden transition-transform ${
+                openMobilePanel === 'fade' ? 'rotate-180' : ''
+              }`}
             />
-          </div>
-          <div>
-            <div className="flex justify-between text-xs mb-1.5">
-              <span className="text-[#777783]">Fade Out</span>
-              <span className="font-mono-tabular font-medium text-[#252432]">
-                {fadeOutSec.toFixed(2)}s
-              </span>
+          </button>
+
+          <div className={`${openMobilePanel === 'fade' ? 'block' : 'hidden'} md:block space-y-4 pt-4`}>
+            <div>
+              <div className="flex justify-between text-xs mb-1.5">
+                <span className="text-[#777783]">Fade In</span>
+                <span className="font-mono-tabular font-medium text-[#252432]">
+                  {fadeInSec.toFixed(2)}s
+                </span>
+              </div>
+              <input
+                type="range"
+                disabled={!primaryBuffer}
+                min={0}
+                max={3}
+                step={0.05}
+                value={fadeInSec}
+                onChange={(e) => setFadeInSec(Number(e.target.value))}
+                className="studio-slider w-full"
+              />
             </div>
-            <input
-              type="range"
-              disabled={!primaryBuffer}
-              min={0}
-              max={3}
-              step={0.05}
-              value={fadeOutSec}
-              onChange={(e) => setFadeOutSec(Number(e.target.value))}
-              className="studio-slider w-full"
-            />
+            <div>
+              <div className="flex justify-between text-xs mb-1.5">
+                <span className="text-[#777783]">Fade Out</span>
+                <span className="font-mono-tabular font-medium text-[#252432]">
+                  {fadeOutSec.toFixed(2)}s
+                </span>
+              </div>
+              <input
+                type="range"
+                disabled={!primaryBuffer}
+                min={0}
+                max={3}
+                step={0.05}
+                value={fadeOutSec}
+                onChange={(e) => setFadeOutSec(Number(e.target.value))}
+                className="studio-slider w-full"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
-          <div className="text-sm font-semibold text-[#252432]">Track Gain Mixer</div>
-          <div>
-            <div className="flex justify-between text-xs mb-1.5">
-              <span className="text-[#777783]">Primary Track Gain</span>
-              <span className="font-mono-tabular font-medium text-[#252432]">
-                {Math.round(primaryGain * 100)}%
-              </span>
-            </div>
-            <input
-              type="range"
-              disabled={!primaryBuffer}
-              min={0}
-              max={1.5}
-              step={0.05}
-              value={primaryGain}
-              onChange={(e) => setPrimaryGain(Number(e.target.value))}
-              className="studio-slider w-full"
+        {/* Track Gain Mixer */}
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 luxury-shadow">
+          <button
+            type="button"
+            onClick={() => setOpenMobilePanel((p) => (p === 'mixer' ? null : 'mixer'))}
+            className="w-full md:pointer-events-none flex items-center justify-between gap-2 text-sm font-semibold text-[#252432] min-h-[36px] md:min-h-0"
+          >
+            <span className="flex items-center gap-2">
+              <Volume2 className="w-4 h-4 text-[#8175C9]" strokeWidth={1.6} />
+              <span>Track Gain Mixer</span>
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-[#777783] md:hidden transition-transform ${
+                openMobilePanel === 'mixer' ? 'rotate-180' : ''
+              }`}
             />
-          </div>
-          <div>
-            <div className="flex justify-between text-xs mb-1.5">
-              <span className="text-[#777783]">Background Layer Gain</span>
-              <span className="font-mono-tabular font-medium text-[#252432]">
-                {Math.round(bgGain * 100)}%
-              </span>
+          </button>
+
+          <div className={`${openMobilePanel === 'mixer' ? 'block' : 'hidden'} md:block space-y-4 pt-4`}>
+            <div>
+              <div className="flex justify-between text-xs mb-1.5">
+                <span className="text-[#777783]">Primary Track Gain</span>
+                <span className="font-mono-tabular font-medium text-[#252432]">
+                  {Math.round(primaryGain * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                disabled={!primaryBuffer}
+                min={0}
+                max={1.5}
+                step={0.05}
+                value={primaryGain}
+                onChange={(e) => setPrimaryGain(Number(e.target.value))}
+                className="studio-slider w-full"
+              />
             </div>
-            <input
-              type="range"
-              disabled={!bgBuffer}
-              min={0}
-              max={1}
-              step={0.02}
-              value={bgGain}
-              onChange={(e) => setBgGain(Number(e.target.value))}
-              className="studio-slider w-full"
-            />
+            <div>
+              <div className="flex justify-between text-xs mb-1.5">
+                <span className="text-[#777783]">Background Layer Gain</span>
+                <span className="font-mono-tabular font-medium text-[#252432]">
+                  {Math.round(bgGain * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                disabled={!bgBuffer}
+                min={0}
+                max={1}
+                step={0.02}
+                value={bgGain}
+                onChange={(e) => setBgGain(Number(e.target.value))}
+                className="studio-slider w-full"
+              />
+            </div>
           </div>
         </div>
       </div>

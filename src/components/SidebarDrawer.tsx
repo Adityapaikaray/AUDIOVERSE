@@ -1,6 +1,7 @@
 import { AudioLines, Sparkles, X } from 'lucide-react';
 import { formatIndianNumber, NAV_LABELS } from '../lib/i18n';
 import { NAV_GROUPS } from '../lib/navigation';
+import { PWAInstallButton } from './PWAInstallButton';
 import type { NavViewId, PlanTier, UiLocale } from '../types/studio';
 
 interface SidebarDrawerProps {
@@ -33,7 +34,7 @@ export function SidebarDrawer({
   const labels = NAV_LABELS[uiLocale] ?? NAV_LABELS.en;
 
   const renderSidebarBody = (isMobile: boolean) => (
-    <div className="flex flex-col h-full w-[280px] bg-white border-r border-[#ECECF1]">
+    <div className="flex flex-col h-full w-full bg-white border-r border-[#ECECF1]">
       {/* Brand + Close Button */}
       <div className="h-16 px-5 flex items-center justify-between border-b border-[#ECECF1] shrink-0">
         <button
@@ -42,7 +43,7 @@ export function SidebarDrawer({
             onSelectView('dashboard');
             if (isMobile) onCloseMobile();
           }}
-          className="flex items-center gap-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8175C9] rounded-lg"
+          className="flex items-center gap-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8175C9] rounded-lg py-1"
         >
           <div className="w-8 h-8 rounded-xl bg-[#F0EDFA] border border-[#ECECF1] flex items-center justify-center shrink-0">
             <AudioLines className="w-4 h-4 text-[#8175C9]" strokeWidth={1.6} />
@@ -57,7 +58,7 @@ export function SidebarDrawer({
           onClick={isMobile ? onCloseMobile : onCloseDesktop}
           aria-label="Close navigation sidebar"
           title="Close sidebar"
-          className="w-8 h-8 rounded-lg text-[#777783] hover:text-[#252432] hover:bg-[#FAFAFC] flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8175C9]"
+          className="w-10 h-10 rounded-lg text-[#777783] hover:text-[#252432] hover:bg-[#FAFAFC] flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8175C9]"
         >
           <X className="w-4 h-4" strokeWidth={1.6} />
         </button>
@@ -65,7 +66,7 @@ export function SidebarDrawer({
 
       {/* Grouped Navigation Sections */}
       <nav
-        className="flex-1 px-3 py-4 space-y-6 overflow-y-auto"
+        className="flex-1 px-3 py-4 space-y-6 overflow-y-auto overscroll-contain"
         aria-label="AUDIOVERSE AI studio navigation"
       >
         {NAV_GROUPS.map((group) => (
@@ -85,7 +86,7 @@ export function SidebarDrawer({
                     if (isMobile) onCloseMobile();
                   }}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] transition-all duration-150 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8175C9] ${
+                  className={`w-full min-h-[44px] lg:min-h-[38px] flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] transition-all duration-150 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8175C9] ${
                     isActive
                       ? 'bg-[#F0EDFA] text-[#8175C9] font-medium'
                       : 'text-[#777783] hover:text-[#252432] hover:bg-[#FAFAFC] font-normal'
@@ -105,8 +106,10 @@ export function SidebarDrawer({
         ))}
       </nav>
 
-      {/* Bottom Credits & Premium Upgrade Card */}
-      <div className="p-4 border-t border-[#ECECF1] bg-[#FAFAFC] shrink-0">
+      {/* Bottom Credits, Install & Upgrade Card */}
+      <div className="p-4 border-t border-[#ECECF1] bg-[#FAFAFC] shrink-0 space-y-2.5 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <PWAInstallButton />
+
         {isAuthenticated ? (
           <div className="rounded-xl bg-white border border-[#ECECF1] p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
@@ -128,7 +131,7 @@ export function SidebarDrawer({
                 onSelectView('subscription');
                 if (isMobile) onCloseMobile();
               }}
-              className="w-full py-2 px-3 rounded-lg bg-[#F0EDFA] hover:bg-[#8175C9] text-[#8175C9] hover:text-white text-xs font-medium transition-colors"
+              className="w-full min-h-[40px] py-2 px-3 rounded-lg bg-[#F0EDFA] hover:bg-[#8175C9] text-[#8175C9] hover:text-white text-xs font-medium transition-colors"
             >
               {planTier === 'FREE' ? 'Explore Pro Plans (INR)' : 'Manage Subscription'}
             </button>
@@ -145,7 +148,7 @@ export function SidebarDrawer({
                 if (isMobile) onCloseMobile();
                 onSignIn();
               }}
-              className="w-full py-2 px-3 rounded-lg bg-[#8175C9] hover:bg-[#6E62B6] text-white text-xs font-medium transition-colors"
+              className="w-full min-h-[40px] py-2 px-3 rounded-lg bg-[#8175C9] hover:bg-[#6E62B6] text-white text-xs font-medium transition-colors"
             >
               Sign in with Google
             </button>
@@ -162,25 +165,32 @@ export function SidebarDrawer({
         id="audioverse-sidebar"
         aria-hidden={!desktopOpen}
         className={`hidden lg:block fixed inset-y-0 left-0 z-30 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden ${
-          desktopOpen ? 'w-[280px] opacity-100 translate-x-0' : 'w-0 opacity-0 -translate-x-4 pointer-events-none'
+          desktopOpen
+            ? 'w-[280px] opacity-100 translate-x-0 visible'
+            : 'w-0 opacity-0 -translate-x-4 pointer-events-none invisible'
         }`}
       >
         {renderSidebarBody(false)}
       </aside>
 
-      {/* Mobile Full-Height Slide-In Drawer */}
+      {/* Mobile & Tablet Full-Height Slide-In Drawer */}
       <div
-        className={`fixed inset-0 z-50 lg:hidden transition-opacity duration-300 ${
-          mobileOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        role="dialog"
+        aria-modal={mobileOpen ? 'true' : undefined}
+        aria-label="Studio navigation drawer"
+        className={`fixed inset-0 z-50 lg:hidden transition-all duration-300 ${
+          mobileOpen
+            ? 'opacity-100 pointer-events-auto visible'
+            : 'opacity-0 pointer-events-none invisible'
         }`}
         aria-hidden={!mobileOpen}
       >
         <div
-          className="fixed inset-0 bg-[#252432]/25 backdrop-blur-xs"
+          className="fixed inset-0 bg-[#252432]/30 backdrop-blur-xs"
           onClick={onCloseMobile}
         />
         <aside
-          className={`relative z-10 h-full w-[280px] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          className={`relative z-10 h-full w-[min(280px,86vw)] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             mobileOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
@@ -190,3 +200,4 @@ export function SidebarDrawer({
     </>
   );
 }
+

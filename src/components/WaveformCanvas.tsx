@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 interface WaveformCanvasProps {
   peaks: number[];
@@ -22,7 +22,7 @@ export function WaveformCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const resolvedTrimEnd = trimEndSec ?? durationSec;
 
-  useEffect(() => {
+  const drawWaveform = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = window.devicePixelRatio || 1;
@@ -34,15 +34,15 @@ export function WaveformCanvas({
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, rect.width, height);
 
     const bars =
       peaks.length > 0
         ? peaks
         : Array.from({ length: 84 }, (_, i) => 0.16 + 0.36 * Math.abs(Math.sin(i * 0.32)));
-    const barGap = 2.5;
-    const barWidth = Math.max(2, (rect.width - barGap * (bars.length - 1)) / bars.length);
+    const barGap = rect.width < 360 ? 2 : 2.5;
+    const barWidth = Math.max(1.5, (rect.width - barGap * (bars.length - 1)) / bars.length);
     const playProgress =
       durationSec > 0 ? Math.min(1, Math.max(0, currentTimeSec / durationSec)) : 0;
     const trimStartRatio =
@@ -81,7 +81,11 @@ export function WaveformCanvas({
       }
 
       ctx.beginPath();
-      ctx.roundRect(x, y, barWidth, barH, 2);
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x, y, barWidth, barH, 2);
+      } else {
+        ctx.rect(x, y, barWidth, barH);
+      }
       ctx.fill();
     });
 
@@ -96,6 +100,20 @@ export function WaveformCanvas({
     }
   }, [peaks, durationSec, currentTimeSec, trimStartSec, resolvedTrimEnd, height]);
 
+  useEffect(() => {
+    drawWaveform();
+  }, [drawWaveform]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      drawWaveform();
+    });
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [drawWaveform]);
+
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onSeek || durationSec <= 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -108,7 +126,7 @@ export function WaveformCanvas({
       ref={canvasRef}
       onClick={handleClick}
       style={{ height }}
-      className={`w-full block ${onSeek ? 'cursor-pointer' : ''}`}
+      className={`w-full block touch-pan-x ${onSeek ? 'cursor-pointer' : ''}`}
       aria-label="Audio waveform visualization"
     />
   );

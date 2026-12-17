@@ -49,6 +49,20 @@ const EN_NAV_LABELS: Record<NavViewId, string> = {
   profile: 'Profile',
   settings: 'Settings',
   help_support: 'Help and Support',
+  seo_voice_india: 'AI Voice Generator India',
+  seo_indian_tts: 'Indian Language TTS',
+  seo_hindi_tts: 'Hindi Text to Speech',
+  seo_odia_tts: 'Odia Text to Speech',
+  seo_bengali_tts: 'Bengali Text to Speech',
+  seo_tamil_tts: 'Tamil Text to Speech',
+  seo_telugu_tts: 'Telugu Text to Speech',
+  seo_sfx: 'AI Sound Effects',
+  seo_dubbing: 'AI Dubbing India',
+  seo_podcast: 'AI Podcast Generator',
+  seo_devotional: 'Devotional Audio',
+  seo_music: 'Indian Music Workbench',
+  blog: 'Editorial Blog',
+  blog_post: 'Audio Guide',
 };
 
 export const NAV_LABELS: Record<UiLocale, Record<NavViewId, string>> = {

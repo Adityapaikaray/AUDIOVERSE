@@ -235,10 +235,10 @@ export function AudioDspToolView({
         <p className="text-sm text-[#777783] mt-1">{meta.description}</p>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 space-y-6">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+        <div className="xl:col-span-2 space-y-5 sm:space-y-6">
           {/* Audio Input Selector */}
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
             <h2 className="text-base font-semibold text-[#252432]">1. Select Source Audio</h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -338,7 +338,7 @@ export function AudioDspToolView({
         </div>
 
         {/* DSP Controls */}
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 h-fit luxury-shadow">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 h-fit luxury-shadow">
           <div className="flex items-center gap-2">
             <Sliders className="w-4 h-4 text-[#8175C9]" strokeWidth={1.6} />
             <h2 className="text-base font-semibold text-[#252432]">DSP Controls</h2>
@@ -529,7 +529,7 @@ export function AudioDspToolView({
             type="button"
             disabled={isProcessing || !sourceBuffer}
             onClick={handleProcess}
-            className="w-full py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+            className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
           >
             {isProcessing ? (
               <>

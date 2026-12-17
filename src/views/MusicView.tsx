@@ -238,7 +238,7 @@ export function MusicView({
         <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#777783]">
           Curated Genres
         </p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4">
           {FEATURED_GENRE_CARDS.map((card) => {
             const active = genre === card.title;
             return (
@@ -258,7 +258,7 @@ export function MusicView({
                   aspectClass="aspect-[16/10]"
                   className="border-b border-[#ECECF1]"
                 />
-                <div className="p-3.5">
+                <div className="p-3 sm:p-3.5">
                   <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-[#777783]">
                     {card.category}
                   </p>
@@ -279,8 +279,8 @@ export function MusicView({
         </div>
       </section>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-6 luxury-shadow">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+        <div className="xl:col-span-2 rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-6 luxury-shadow">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783]">
@@ -460,15 +460,15 @@ export function MusicView({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
             <span className="text-xs text-[#777783]">
               Original synthesis only · No copyrighted track cloning
             </span>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-col xs:flex-row sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
               <button
                 type="button"
                 disabled
-                className="px-4 py-2 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] text-xs font-medium text-[#777783]/70 cursor-not-allowed"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] text-xs font-medium text-[#777783]/70 cursor-not-allowed text-center"
               >
                 Neural Music (Paid Key Required)
               </button>
@@ -476,7 +476,7 @@ export function MusicView({
                 type="button"
                 disabled={isRendering}
                 onClick={handleRenderRagaSketch}
-                className="px-4 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white flex items-center gap-2 transition-colors"
+                className="min-h-[44px] sm:min-h-0 px-4 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
               >
                 <Music2 className="w-4 h-4" strokeWidth={1.6} />
                 <span>{isRendering ? 'Rendering...' : 'Render Raga & Taal Sketch'}</span>

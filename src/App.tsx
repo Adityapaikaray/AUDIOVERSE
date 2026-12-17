@@ -1,38 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { auth, authFetch, logOut, signInWithGoogle } from './lib/firebase';
+import { initGoogleAnalyticsIfConfigured, syncDocumentSeo, trackConversionEvent } from './lib/analytics';
 import { decodeBase64Audio, getAudioContext } from './lib/audio-dsp';
 import { getNavItemById, resolveViewFromPath } from './lib/navigation';
+import type { SeoLandingId } from './lib/seo-catalog';
 import { MiniPlayerBar, type ActiveAudioTrack } from './components/MiniPlayerBar';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { StudioHeader } from './components/StudioHeader';
 import { ToastStack, type ToastItem } from './components/ToastStack';
 import { DashboardView } from './views/DashboardView';
-import { TtsView } from './views/TtsView';
-import { OdiaStudioView } from './views/OdiaStudioView';
-import { RegionalStudioView, type RegionalLanguageStudioId } from './views/RegionalStudioView';
-import { MusicView } from './views/MusicView';
-import { SfxView } from './views/SfxView';
-import { DevotionalStudioView } from './views/DevotionalStudioView';
-import { CreatorTemplatesView } from './views/CreatorTemplatesView';
-import { VoicesView } from './views/VoicesView';
-import { EditorView } from './views/EditorView';
-import { ProjectsView } from './views/ProjectsView';
-import { HistoryView } from './views/HistoryView';
-import { SettingsView } from './views/SettingsView';
-import { CreativeStudioToolView } from './views/CreativeStudioToolView';
-import { AudioDspToolView } from './views/AudioDspToolView';
-import { TranscriptionView } from './views/TranscriptionView';
-import { TranslationDubbingView } from './views/TranslationDubbingView';
-import { AudioUtilityView } from './views/AudioUtilityView';
-import {
-  CreditsUsageView,
-  DiscoverView,
-  FavoritesView,
-  HelpSupportView,
-  ProfileView,
-  SubscriptionView,
-} from './views/LibraryAccountViews';
+import type { RegionalLanguageStudioId } from './views/RegionalStudioView';
 import type {
   CustomVoiceRecord,
   DashboardPayload,
@@ -43,6 +22,94 @@ import type {
   UiLocale,
 } from './types/studio';
 
+const TtsView = lazy(() => import('./views/TtsView').then((m) => ({ default: m.TtsView })));
+const OdiaStudioView = lazy(() =>
+  import('./views/OdiaStudioView').then((m) => ({ default: m.OdiaStudioView })),
+);
+const RegionalStudioView = lazy(() =>
+  import('./views/RegionalStudioView').then((m) => ({ default: m.RegionalStudioView })),
+);
+const MusicView = lazy(() => import('./views/MusicView').then((m) => ({ default: m.MusicView })));
+const SfxView = lazy(() => import('./views/SfxView').then((m) => ({ default: m.SfxView })));
+const DevotionalStudioView = lazy(() =>
+  import('./views/DevotionalStudioView').then((m) => ({ default: m.DevotionalStudioView })),
+);
+const CreatorTemplatesView = lazy(() =>
+  import('./views/CreatorTemplatesView').then((m) => ({ default: m.CreatorTemplatesView })),
+);
+const VoicesView = lazy(() =>
+  import('./views/VoicesView').then((m) => ({ default: m.VoicesView })),
+);
+const EditorView = lazy(() =>
+  import('./views/EditorView').then((m) => ({ default: m.EditorView })),
+);
+const ProjectsView = lazy(() =>
+  import('./views/ProjectsView').then((m) => ({ default: m.ProjectsView })),
+);
+const HistoryView = lazy(() =>
+  import('./views/HistoryView').then((m) => ({ default: m.HistoryView })),
+);
+const SettingsView = lazy(() =>
+  import('./views/SettingsView').then((m) => ({ default: m.SettingsView })),
+);
+const CreativeStudioToolView = lazy(() =>
+  import('./views/CreativeStudioToolView').then((m) => ({ default: m.CreativeStudioToolView })),
+);
+const AudioDspToolView = lazy(() =>
+  import('./views/AudioDspToolView').then((m) => ({ default: m.AudioDspToolView })),
+);
+const TranscriptionView = lazy(() =>
+  import('./views/TranscriptionView').then((m) => ({ default: m.TranscriptionView })),
+);
+const TranslationDubbingView = lazy(() =>
+  import('./views/TranslationDubbingView').then((m) => ({ default: m.TranslationDubbingView })),
+);
+const AudioUtilityView = lazy(() =>
+  import('./views/AudioUtilityView').then((m) => ({ default: m.AudioUtilityView })),
+);
+const CreditsUsageView = lazy(() =>
+  import('./views/LibraryAccountViews').then((m) => ({ default: m.CreditsUsageView })),
+);
+const DiscoverView = lazy(() =>
+  import('./views/LibraryAccountViews').then((m) => ({ default: m.DiscoverView })),
+);
+const FavoritesView = lazy(() =>
+  import('./views/LibraryAccountViews').then((m) => ({ default: m.FavoritesView })),
+);
+const HelpSupportView = lazy(() =>
+  import('./views/LibraryAccountViews').then((m) => ({ default: m.HelpSupportView })),
+);
+const ProfileView = lazy(() =>
+  import('./views/LibraryAccountViews').then((m) => ({ default: m.ProfileView })),
+);
+const SubscriptionView = lazy(() =>
+  import('./views/LibraryAccountViews').then((m) => ({ default: m.SubscriptionView })),
+);
+const SeoLandingView = lazy(() =>
+  import('./views/SeoLandingView').then((m) => ({ default: m.SeoLandingView })),
+);
+const BlogView = lazy(() =>
+  import('./views/BlogView').then((m) => ({ default: m.BlogView })),
+);
+
+function StudioViewFallback() {
+  return (
+    <div
+      className="rounded-2xl bg-white border border-[#ECECF1] p-6 sm:p-10 space-y-4 luxury-shadow"
+      aria-busy="true"
+      aria-label="Loading studio workspace"
+    >
+      <div className="h-3 w-28 rounded-full bg-[#F0EDFA] animate-pulse" />
+      <div className="h-7 w-64 max-w-full rounded-xl bg-[#F4F4F8] animate-pulse" />
+      <div className="h-4 w-96 max-w-full rounded-lg bg-[#FAFAFC] animate-pulse" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3">
+        <div className="h-40 rounded-2xl bg-[#FAFAFC] border border-[#ECECF1] animate-pulse" />
+        <div className="h-40 rounded-2xl bg-[#FAFAFC] border border-[#ECECF1] animate-pulse" />
+      </div>
+    </div>
+  );
+}
+
 const REGIONAL_STUDIO_SET = new Set<RegionalLanguageStudioId>([
   'hindi_studio',
   'bengali_studio',
@@ -52,7 +119,29 @@ const REGIONAL_STUDIO_SET = new Set<RegionalLanguageStudioId>([
   'marathi_studio',
 ]);
 
+const SEO_LANDING_SET = new Set<SeoLandingId>([
+  'seo_voice_india',
+  'seo_indian_tts',
+  'seo_hindi_tts',
+  'seo_odia_tts',
+  'seo_bengali_tts',
+  'seo_tamil_tts',
+  'seo_telugu_tts',
+  'seo_sfx',
+  'seo_dubbing',
+  'seo_podcast',
+  'seo_devotional',
+  'seo_music',
+]);
+
 export default function App() {
+  const [currentPath, setCurrentPath] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return window.location.pathname || '/';
+    }
+    return '/';
+  });
+
   const [activeView, setActiveView] = useState<NavViewId>(() => {
     if (typeof window !== 'undefined') {
       return resolveViewFromPath(window.location.pathname);
@@ -103,15 +192,37 @@ export default function App() {
   const navigateTo = useCallback((nextView: NavViewId) => {
     setActiveView(nextView);
     const navItem = getNavItemById(nextView);
+    setCurrentPath(navItem.path);
     if (typeof window !== 'undefined' && window.location.pathname !== navItem.path) {
       window.history.pushState({ view: nextView }, '', navItem.path);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const navigateToPath = useCallback((nextPath: string) => {
+    const clean = nextPath.replace(/\/+$/, '') || '/';
+    const resolvedView = resolveViewFromPath(clean);
+    setActiveView(resolvedView);
+    setCurrentPath(clean);
+    if (typeof window !== 'undefined' && window.location.pathname !== clean) {
+      window.history.pushState({ view: resolvedView }, '', clean);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    initGoogleAnalyticsIfConfigured();
+  }, []);
+
+  useEffect(() => {
+    syncDocumentSeo(currentPath);
+  }, [currentPath, activeView]);
+
   useEffect(() => {
     const handlePopState = () => {
-      setActiveView(resolveViewFromPath(window.location.pathname));
+      const nextPath = window.location.pathname || '/';
+      setCurrentPath(nextPath);
+      setActiveView(resolveViewFromPath(nextPath));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -126,6 +237,18 @@ export default function App() {
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
   }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (mobileNavOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [mobileNavOpen]);
 
   const handleToggleSidebar = () => {
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
@@ -249,11 +372,27 @@ export default function App() {
     }
   }, [addToast]);
 
+  const registeredTrackedUidRef = useRef<string | null>(null);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (fbUser) => {
       setFirebaseUser(fbUser);
       setAuthReady(true);
       if (fbUser) {
+        const isFirstSession =
+          Boolean(fbUser.metadata.creationTime) &&
+          fbUser.metadata.creationTime === fbUser.metadata.lastSignInTime;
+        if (isFirstSession && registeredTrackedUidRef.current !== fbUser.uid) {
+          registeredTrackedUidRef.current = fbUser.uid;
+          void trackConversionEvent({
+            eventType: 'user_registered',
+            toolId: 'firebase_google_auth',
+            language: 'en-IN',
+            sourcePath: window.location.pathname || '/',
+            isAuthenticated: true,
+            gaOnly: true,
+          });
+        }
         void loadBootstrap();
       } else {
         setDashboard(null);
@@ -299,6 +438,19 @@ export default function App() {
   };
 
   const handleGenerationCreated = (gen: GenerationRecord) => {
+    void trackConversionEvent({
+      eventType: 'generation_success',
+      toolId: gen.type,
+      language: gen.language || 'en-IN',
+      creditsUsed: gen.creditsUsed,
+      sourcePath: currentPath,
+      isAuthenticated: Boolean(firebaseUser),
+      gaOnly: true,
+      metadata: {
+        category: gen.category,
+        durationSec: gen.durationSec,
+      },
+    });
     setDashboard((prev) => {
       if (!prev) return prev;
       const updatedGens = [gen, ...prev.recentGenerations];
@@ -435,17 +587,19 @@ export default function App() {
 
         {/* Active View Viewport */}
         <main
-          className={`flex-1 px-4 sm:px-8 lg:px-10 py-8 max-w-7xl w-full mx-auto ${
-            miniTrack ? 'pb-28' : ''
+          className={`flex-1 px-3.5 sm:px-6 lg:px-10 py-6 sm:py-8 max-w-7xl w-full mx-auto ${
+            miniTrack ? 'pb-36 md:pb-28' : ''
           }`}
         >
-          <div key={activeView} className="animate-studio-enter">
+          <Suspense fallback={<StudioViewFallback />}>
+            <div key={activeView} className="animate-studio-enter">
             {activeView === 'dashboard' && (
               <DashboardView
                 data={dashboard}
                 isAuthenticated={Boolean(firebaseUser)}
                 isLoading={loadingDashboard}
                 onNavigate={navigateTo}
+                onNavigatePath={navigateToPath}
                 onPlayTrack={handlePlayTrack}
                 onOpenInEditor={handleOpenInEditor}
                 onSignIn={handleSignIn}
@@ -719,7 +873,26 @@ export default function App() {
             )}
 
             {activeView === 'help_support' && <HelpSupportView onNavigate={navigateTo} />}
-          </div>
+
+            {SEO_LANDING_SET.has(activeView as SeoLandingId) && (
+              <SeoLandingView
+                viewId={activeView as SeoLandingId}
+                isAuthenticated={Boolean(firebaseUser)}
+                onNavigatePath={navigateToPath}
+                onNavigateView={navigateTo}
+              />
+            )}
+
+            {(activeView === 'blog' || activeView === 'blog_post') && (
+              <BlogView
+                currentPath={currentPath}
+                isAuthenticated={Boolean(firebaseUser)}
+                onNavigatePath={navigateToPath}
+                onNavigateView={navigateTo}
+              />
+            )}
+            </div>
+          </Suspense>
         </main>
       </div>
 
@@ -730,6 +903,7 @@ export default function App() {
         duration={miniDuration}
         volume={miniVolume}
         playbackSpeed={miniSpeed}
+        desktopSidebarOpen={desktopSidebarOpen}
         onTogglePlay={() => {
           if (!miniBufferRef.current) return;
           if (miniPlaying) stopMiniPlayer();
@@ -757,6 +931,8 @@ export default function App() {
           setMiniTrack(null);
         }}
       />
+
+      <OfflineIndicator />
 
       <ToastStack
         toasts={toasts}

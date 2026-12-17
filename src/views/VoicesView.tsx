@@ -223,7 +223,7 @@ export function VoicesView({
       </div>
 
       {/* Regional Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white border border-[#ECECF1] w-fit luxury-shadow">
+      <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white border border-[#ECECF1] w-fit max-w-full luxury-shadow">
         {REGION_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -241,7 +241,7 @@ export function VoicesView({
       </div>
 
       {/* Read-Only Voice Cloning Preview Banner */}
-      <div className="rounded-2xl bg-white border border-[#B99A70]/40 p-5 flex items-start gap-3.5 luxury-shadow">
+      <div className="rounded-2xl bg-white border border-[#B99A70]/40 p-4 sm:p-5 flex items-start gap-3.5 luxury-shadow">
         <ShieldCheck className="w-5 h-5 text-[#B99A70] shrink-0 mt-0.5" strokeWidth={1.6} />
         <div className="space-y-1">
           <p className="text-sm font-medium text-[#252432]">
@@ -289,7 +289,7 @@ export function VoicesView({
             return (
               <div
                 key={voice.id}
-                className="rounded-2xl bg-white border border-[#ECECF1] hover:border-[#B6A8E8] p-6 flex flex-col justify-between gap-4 transition-all luxury-shadow"
+                className="rounded-2xl bg-white border border-[#ECECF1] hover:border-[#B6A8E8] p-4 sm:p-6 flex flex-col justify-between gap-4 transition-all luxury-shadow"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
@@ -334,7 +334,7 @@ export function VoicesView({
                         voice.language,
                       )
                     }
-                    className="flex-1 py-2 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                    className="flex-1 py-2 min-h-[40px] rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
                   >
                     {isBusy ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8175C9]" />
@@ -346,7 +346,7 @@ export function VoicesView({
                   <button
                     type="button"
                     onClick={() => onNavigate('tts')}
-                    className="px-4 py-2 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white transition-colors"
+                    className="px-4 py-2 min-h-[40px] rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white transition-colors"
                   >
                     Use in TTS
                   </button>
@@ -366,7 +366,7 @@ export function VoicesView({
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-1">
         <form
           onSubmit={handleCreateCustomVoice}
-          className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow"
+          className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow"
         >
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#8175C9]" strokeWidth={1.6} />
@@ -455,14 +455,14 @@ export function VoicesView({
           <button
             type="submit"
             disabled={isSavingCustom}
-            className="px-4 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center gap-2 transition-colors disabled:opacity-50"
+            className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
           >
             {isSavingCustom ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" strokeWidth={1.75} />}
             <span>Save Voice Persona</span>
           </button>
         </form>
 
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
           <h2 className="text-base font-semibold text-[#252432]">Your Saved Voice Personas</h2>
           {customVoices.length === 0 ? (
             <div className="py-10 text-center space-y-2">

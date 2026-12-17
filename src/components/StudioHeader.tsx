@@ -17,6 +17,7 @@ import {
 import type { User as FirebaseUser } from 'firebase/auth';
 import { formatIndianNumber, NAV_LABELS } from '../lib/i18n';
 import { ALL_NAV_ITEMS, getNavItemById } from '../lib/navigation';
+import { PWAInstallButton } from './PWAInstallButton';
 import type { GenerationRecord, NavViewId, ProjectRecord, UiLocale, UserProfile } from '../types/studio';
 
 interface StudioHeaderProps {
@@ -155,9 +156,9 @@ export function StudioHeader({
 
   return (
     <>
-      <header className="h-16 border-b border-[#ECECF1] bg-white/95 backdrop-blur-md sticky top-0 z-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+      <header className="h-16 border-b border-[#ECECF1] bg-white/95 backdrop-blur-md sticky top-0 z-20 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
         {/* Left Zone: Three-dot Menu Trigger + Breadcrumb */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           <div className="relative group/tooltip shrink-0">
             <button
               type="button"
@@ -166,7 +167,7 @@ export function StudioHeader({
               aria-controls="audioverse-sidebar"
               aria-label="Toggle navigation drawer"
               title="Toggle navigation menu"
-              className="w-10 h-10 rounded-xl bg-white border border-[#ECECF1] hover:bg-[#FAFAFC] hover:border-[#B6A8E8] text-[#252432] flex items-center justify-center transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8175C9]"
+              className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl bg-white border border-[#ECECF1] hover:bg-[#FAFAFC] hover:border-[#B6A8E8] text-[#252432] flex items-center justify-center transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8175C9]"
             >
               <MoreVertical
                 className={`w-4 h-4 transition-transform duration-200 ${
@@ -183,34 +184,40 @@ export function StudioHeader({
             </span>
           </div>
 
-          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0 truncate">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm min-w-0">
             <button
               type="button"
               onClick={() => onSelectView('dashboard')}
-              className="font-semibold tracking-[-0.015em] text-[#252432] hover:text-[#8175C9] transition-colors whitespace-nowrap shrink-0"
+              className="font-semibold tracking-[-0.015em] text-[#252432] hover:text-[#8175C9] transition-colors whitespace-nowrap shrink-0 py-1"
             >
               AUDIOVERSE AI
             </button>
-            <span className="text-[#ECECF1] hidden sm:inline">/</span>
-            <span className="text-[#777783] hidden sm:inline whitespace-nowrap">
+            <span className="text-[#ECECF1] hidden md:inline">/</span>
+            <span className="text-[#777783] hidden md:inline whitespace-nowrap">
               {activeNav.section}
             </span>
-            <span className="text-[#ECECF1]">/</span>
-            <span className="text-[#252432] font-medium truncate">{activeLabel}</span>
+            <span className="text-[#ECECF1] hidden sm:inline">/</span>
+            <span className="text-[#252432] font-medium truncate hidden sm:inline">
+              {activeLabel}
+            </span>
           </nav>
         </div>
 
-        {/* Right Zone: Search + Notifications + Credits + User Profile */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        {/* Right Zone: Install + Search + Notifications + Credits + User Profile */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="hidden sm:block">
+            <PWAInstallButton compact />
+          </div>
+
           {/* Search Trigger */}
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Search studio tools and library"
             title="Search tools (Ctrl+K)"
-            className="h-10 px-3 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs text-[#777783] hover:text-[#252432] flex items-center gap-2 transition-colors whitespace-nowrap"
+            className="h-11 sm:h-10 w-11 sm:w-auto sm:px-3 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs text-[#777783] hover:text-[#252432] flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
           >
-            <Search className="w-3.5 h-3.5 text-[#777783]" strokeWidth={1.6} />
+            <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#777783]" strokeWidth={1.6} />
             <span className="hidden md:inline">Search studio</span>
             <kbd className="hidden lg:inline-block px-1.5 py-0.5 text-[10px] font-mono-tabular bg-white border border-[#ECECF1] rounded text-[#777783]">
               ⌘K
@@ -225,7 +232,7 @@ export function StudioHeader({
               aria-label="Studio notifications"
               aria-expanded={notifOpen}
               title="Notifications"
-              className="w-10 h-10 rounded-xl bg-white border border-[#ECECF1] hover:bg-[#FAFAFC] hover:border-[#B6A8E8] text-[#252432] flex items-center justify-center relative transition-colors"
+              className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl bg-white border border-[#ECECF1] hover:bg-[#FAFAFC] hover:border-[#B6A8E8] text-[#252432] flex items-center justify-center relative transition-colors"
             >
               <Bell className="w-4 h-4 text-[#777783]" strokeWidth={1.6} />
               {!notifRead && notifications.length > 0 && (
@@ -236,7 +243,7 @@ export function StudioHeader({
             </button>
 
             {notifOpen && (
-              <div className="absolute right-0 mt-2 w-80 rounded-2xl bg-white border border-[#ECECF1] luxury-shadow p-4 z-40 space-y-3">
+              <div className="fixed sm:absolute right-3 sm:right-0 left-3 sm:left-auto top-[4.25rem] sm:top-auto sm:mt-2 sm:w-80 rounded-2xl bg-white border border-[#ECECF1] luxury-shadow p-4 z-40 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[#252432]">Studio Activity</span>
                   <button
@@ -290,7 +297,7 @@ export function StudioHeader({
                 onClick={() => setProfileOpen((prev) => !prev)}
                 aria-expanded={profileOpen}
                 aria-label="Account profile menu"
-                className="h-10 pl-2 pr-3 rounded-xl bg-white border border-[#ECECF1] hover:border-[#B6A8E8] flex items-center gap-2 transition-colors whitespace-nowrap"
+                className="h-11 sm:h-10 pl-2 pr-2.5 sm:pr-3 rounded-xl bg-white border border-[#ECECF1] hover:border-[#B6A8E8] flex items-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap"
               >
                 <div className="w-6 h-6 rounded-lg bg-[#F0EDFA] text-[#8175C9] text-xs font-semibold flex items-center justify-center shrink-0">
                   {(firebaseUser.displayName || firebaseUser.email || 'A').charAt(0).toUpperCase()}
@@ -302,12 +309,17 @@ export function StudioHeader({
               </button>
 
               {profileOpen && (
-                <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-white border border-[#ECECF1] luxury-shadow p-2 z-40 space-y-1">
+                <div className="absolute right-0 mt-2 w-[min(16rem,calc(100vw-1.5rem))] rounded-2xl bg-white border border-[#ECECF1] luxury-shadow p-2 z-40 space-y-1">
                   <div className="px-3 py-2 border-b border-[#ECECF1]">
                     <p className="text-xs font-semibold text-[#252432] truncate">
                       {firebaseUser.displayName || 'Creator'}
                     </p>
                     <p className="text-[11px] text-[#777783] truncate">{firebaseUser.email}</p>
+                    {userProfile && (
+                      <p className="sm:hidden text-[11px] font-mono-tabular text-[#8175C9] font-medium mt-1">
+                        {formatIndianNumber(userProfile.creditsBalance)} credits · {userProfile.planTier}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -373,7 +385,7 @@ export function StudioHeader({
             <button
               type="button"
               onClick={onSignIn}
-              className="h-10 px-4 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="h-11 sm:h-10 px-3 sm:px-4 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <LogIn className="w-3.5 h-3.5" strokeWidth={1.75} />
               <span>Sign In</span>

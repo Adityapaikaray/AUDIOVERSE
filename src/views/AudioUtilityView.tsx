@@ -231,9 +231,9 @@ export function AudioUtilityView({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 space-y-6">
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+        <div className="xl:col-span-2 space-y-5 sm:space-y-6">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
             <h2 className="text-base font-semibold text-[#252432]">
               {isMerger ? '1. Add & Order Clips (2–6 clips)' : '1. Load Audio File'}
             </h2>
@@ -291,12 +291,12 @@ export function AudioUtilityView({
                           {item.durationSec}s · {item.buffer.sampleRate} Hz
                         </p>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => moveQueueItem(idx, -1)}
                           aria-label="Move clip up"
-                          className="p-1.5 rounded-lg bg-white border border-[#ECECF1] text-[#777783] hover:text-[#252432]"
+                          className="w-9 h-9 rounded-lg bg-white border border-[#ECECF1] text-[#777783] hover:text-[#252432] flex items-center justify-center"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>
@@ -304,7 +304,7 @@ export function AudioUtilityView({
                           type="button"
                           onClick={() => moveQueueItem(idx, 1)}
                           aria-label="Move clip down"
-                          className="p-1.5 rounded-lg bg-white border border-[#ECECF1] text-[#777783] hover:text-[#252432]"
+                          className="w-9 h-9 rounded-lg bg-white border border-[#ECECF1] text-[#777783] hover:text-[#252432] flex items-center justify-center"
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
@@ -312,7 +312,7 @@ export function AudioUtilityView({
                           type="button"
                           onClick={() => setQueue((prev) => prev.filter((q) => q.id !== item.id))}
                           aria-label="Remove clip"
-                          className="p-1.5 rounded-lg bg-white border border-[#ECECF1] text-[#777783] hover:text-[#C84655]"
+                          className="w-9 h-9 rounded-lg bg-white border border-[#ECECF1] text-[#777783] hover:text-[#C84655] flex items-center justify-center"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -322,7 +322,7 @@ export function AudioUtilityView({
                 </div>
               )
             ) : convBuffer ? (
-              <div className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4 grid grid-cols-3 gap-4 text-xs">
+              <div className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 text-xs">
                 <div>
                   <span className="text-[#777783]">Source</span>
                   <p className="font-medium text-[#252432] mt-0.5 truncate">{convName}</p>
@@ -389,7 +389,7 @@ export function AudioUtilityView({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 h-fit luxury-shadow">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 h-fit luxury-shadow">
           <h2 className="text-base font-semibold text-[#252432]">
             {isMerger ? 'Merge Settings' : 'Export WAV Specs'}
           </h2>
@@ -477,7 +477,7 @@ export function AudioUtilityView({
             type="button"
             disabled={isProcessing}
             onClick={isMerger ? handleRunMerger : handleRunConverter}
-            className="w-full py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+            className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
           >
             {isProcessing ? (
               <Loader2 className="w-4 h-4 animate-spin" />

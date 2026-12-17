@@ -38,7 +38,21 @@ export type NavViewId =
   | 'subscription'
   | 'profile'
   | 'settings'
-  | 'help_support';
+  | 'help_support'
+  | 'seo_voice_india'
+  | 'seo_indian_tts'
+  | 'seo_hindi_tts'
+  | 'seo_odia_tts'
+  | 'seo_bengali_tts'
+  | 'seo_tamil_tts'
+  | 'seo_telugu_tts'
+  | 'seo_sfx'
+  | 'seo_dubbing'
+  | 'seo_podcast'
+  | 'seo_devotional'
+  | 'seo_music'
+  | 'blog'
+  | 'blog_post';
 
 export type PlanTier = 'FREE' | 'PRO' | 'ENTERPRISE';
 

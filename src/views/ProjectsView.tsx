@@ -111,7 +111,7 @@ export function ProjectsView({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <form
           onSubmit={handleCreate}
-          className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 h-fit luxury-shadow"
+          className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 h-fit luxury-shadow"
         >
           <div className="flex items-center gap-2">
             <FolderPlus className="w-4 h-4 text-[#8175C9]" strokeWidth={1.6} />
@@ -164,7 +164,7 @@ export function ProjectsView({
           <button
             type="submit"
             disabled={isCreating}
-            className="w-full py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+            className="w-full py-2.5 min-h-[44px] rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
           >
             {isCreating ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -227,7 +227,7 @@ export function ProjectsView({
               </div>
 
               {activeProject && (
-                <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
+                <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
                   <div>
                     <h2 className="text-base font-semibold text-[#252432]">
                       {activeProject.title} — Attached Clips
@@ -261,7 +261,7 @@ export function ProjectsView({
                                   durationSec: clip.durationSec,
                                 })
                               }
-                              className="w-8 h-8 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:bg-[#8175C9] hover:text-white text-[#252432] flex items-center justify-center shrink-0 transition-colors"
+                              className="w-9 h-9 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:bg-[#8175C9] hover:text-white text-[#252432] flex items-center justify-center shrink-0 transition-colors"
                               aria-label={`Play ${clip.title}`}
                             >
                               <Play className="w-3.5 h-3.5 ml-0.5" strokeWidth={1.6} />
@@ -288,7 +288,7 @@ export function ProjectsView({
                                   durationSec: clip.durationSec,
                                 })
                               }
-                              className="px-3.5 py-1.5 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center gap-1.5 shrink-0"
+                              className="px-3.5 py-2 min-h-[36px] rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center gap-1.5 shrink-0"
                             >
                               <Sliders className="w-3.5 h-3.5 text-[#8175C9]" strokeWidth={1.6} />
                               <span>Edit</span>

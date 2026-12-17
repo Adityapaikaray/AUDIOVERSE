@@ -232,17 +232,17 @@ export function CreativeStudioToolView({
         <p className="text-sm text-[#777783] mt-1">{meta.description}</p>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 space-y-6">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+        <div className="xl:col-span-2 space-y-5 sm:space-y-6">
           {/* AI Script Drafting Box */}
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-[#252432]">1. Draft Script with AI</h2>
               <button
                 type="button"
                 disabled={isDrafting}
                 onClick={handleDraftScript}
-                className="px-4 py-2 rounded-xl bg-[#F0EDFA] hover:bg-[#8175C9] text-[#8175C9] hover:text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#F0EDFA] hover:bg-[#8175C9] text-[#8175C9] hover:text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
               >
                 {isDrafting ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -280,15 +280,15 @@ export function CreativeStudioToolView({
           </div>
 
           {/* Script Editor & Synthesis */}
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <h2 className="text-base font-semibold text-[#252432]">2. Edit & Synthesize Audio</h2>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Clip title"
-                className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] px-3 py-1.5 text-xs text-[#252432] focus:outline-none focus:border-[#8175C9] w-56"
+                className="rounded-xl bg-[#FAFAFC] border border-[#ECECF1] px-3 py-2 text-xs text-[#252432] focus:outline-none focus:border-[#8175C9] w-full sm:w-56"
               />
             </div>
 
@@ -312,7 +312,7 @@ export function CreativeStudioToolView({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
               <span className="text-xs font-mono-tabular text-[#777783]">
                 {script.length}/4000 characters
               </span>
@@ -320,7 +320,7 @@ export function CreativeStudioToolView({
                 type="button"
                 disabled={isGeneratingAudio}
                 onClick={handleRenderAudio}
-                className="px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center gap-2 transition-colors disabled:opacity-50"
+                className="min-h-[44px] sm:min-h-0 w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 {isGeneratingAudio ? (
                   <>
@@ -352,7 +352,7 @@ export function CreativeStudioToolView({
         </div>
 
         {/* Configuration Panel */}
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 h-fit luxury-shadow">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 h-fit luxury-shadow">
           <h2 className="text-base font-semibold text-[#252432]">Cast & Target Locale</h2>
 
           <div>

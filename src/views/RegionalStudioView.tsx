@@ -380,9 +380,9 @@ export function RegionalStudioView({
         ))}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 space-y-6">
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 luxury-shadow">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+        <div className="xl:col-span-2 space-y-5 sm:space-y-6">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 luxury-shadow">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783] mb-1.5">
@@ -424,12 +424,12 @@ export function RegionalStudioView({
                 <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783]">
                   {config.scriptName} Script / Romanized Input
                 </label>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <button
                     type="button"
                     disabled={isPreparing}
                     onClick={() => handlePrepare('transliterate')}
-                    className="text-xs font-medium text-[#8175C9] hover:text-[#6E62B6] flex items-center gap-1 disabled:opacity-50"
+                    className="min-h-[36px] text-xs font-medium text-[#8175C9] hover:text-[#6E62B6] flex items-center gap-1 disabled:opacity-50"
                   >
                     <Languages className="w-3.5 h-3.5" strokeWidth={1.6} />
                     <span>Romanized → {config.nativeName}</span>
@@ -438,7 +438,7 @@ export function RegionalStudioView({
                     type="button"
                     disabled={isPreparing}
                     onClick={() => handlePrepare('code_switch')}
-                    className="text-xs font-medium text-[#B99A70] hover:text-[#9C7F58] flex items-center gap-1 disabled:opacity-50"
+                    className="min-h-[36px] text-xs font-medium text-[#B99A70] hover:text-[#9C7F58] flex items-center gap-1 disabled:opacity-50"
                   >
                     <Sparkles className="w-3.5 h-3.5" strokeWidth={1.6} />
                     <span>Polish Mixed Script</span>
@@ -451,7 +451,7 @@ export function RegionalStudioView({
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 maxLength={4000}
-                className="w-full rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-4 text-[15px] text-[#252432] leading-relaxed focus:outline-none focus:border-[#8175C9] focus:bg-white transition-colors"
+                className="w-full rounded-xl bg-[#FAFAFC] border border-[#ECECF1] p-3.5 sm:p-4 text-[15px] text-[#252432] leading-relaxed focus:outline-none focus:border-[#8175C9] focus:bg-white transition-colors"
               />
             </div>
 
@@ -461,7 +461,7 @@ export function RegionalStudioView({
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-3 border-t border-[#ECECF1]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
               <span className="text-xs font-mono-tabular text-[#777783]">
                 Locale: {config.languageCode} · {text.length}/4000
               </span>
@@ -469,7 +469,7 @@ export function RegionalStudioView({
                 type="button"
                 disabled={isGenerating}
                 onClick={handleGenerate}
-                className="px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center gap-2 transition-colors disabled:opacity-50"
+                className="min-h-[44px] sm:min-h-0 w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 {isGenerating ? (
                   <>
@@ -500,7 +500,7 @@ export function RegionalStudioView({
           />
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 h-fit luxury-shadow">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 h-fit luxury-shadow">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#777783]">
               Voice & Mastering

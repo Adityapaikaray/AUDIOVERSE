@@ -248,11 +248,11 @@ export function TtsView({
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-white border border-[#ECECF1] self-start luxury-shadow">
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white border border-[#ECECF1] self-start luxury-shadow max-w-full">
           <button
             type="button"
             onClick={() => setMode('single')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
               mode === 'single'
                 ? 'bg-[#8175C9] text-white'
                 : 'text-[#777783] hover:text-[#252432]'
@@ -270,7 +270,7 @@ export function TtsView({
                 );
               }
             }}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
               mode === 'dialogue'
                 ? 'bg-[#8175C9] text-white'
                 : 'text-[#777783] hover:text-[#252432]'
@@ -281,10 +281,10 @@ export function TtsView({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 space-y-6">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+        <div className="xl:col-span-2 space-y-5 sm:space-y-6">
           {/* Spacious White Editing Workspace */}
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 luxury-shadow">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 luxury-shadow">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783] mb-1.5">
@@ -324,12 +324,12 @@ export function TtsView({
                     ? 'Screenplay Lines (Prefix lines with Speaker:)'
                     : `Script (${currentLangMeta?.script ?? 'Unicode'} / Romanized / Mixed English)`}
                 </label>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <button
                     type="button"
                     disabled={isPreparingScript}
                     onClick={() => handlePrepareScript('transliterate')}
-                    className="text-xs font-medium text-[#8175C9] hover:text-[#6E62B6] flex items-center gap-1 disabled:opacity-50"
+                    className="min-h-[36px] text-xs font-medium text-[#8175C9] hover:text-[#6E62B6] flex items-center gap-1 disabled:opacity-50"
                   >
                     <Languages className="w-3.5 h-3.5" strokeWidth={1.6} />
                     <span>Romanized → Native Script</span>
@@ -338,7 +338,7 @@ export function TtsView({
                     type="button"
                     disabled={isPreparingScript}
                     onClick={() => handlePrepareScript('code_switch')}
-                    className="text-xs font-medium text-[#B99A70] hover:text-[#9C7F58] flex items-center gap-1 disabled:opacity-50"
+                    className="min-h-[36px] text-xs font-medium text-[#B99A70] hover:text-[#9C7F58] flex items-center gap-1 disabled:opacity-50"
                   >
                     <Sparkles className="w-3.5 h-3.5" strokeWidth={1.6} />
                     <span>Polish Code-Switch</span>
@@ -354,7 +354,7 @@ export function TtsView({
                 onChange={(e) => setScript(e.target.value)}
                 maxLength={4000}
                 placeholder="Write or paste your script in Hindi, Odia, Bengali, Tamil, Telugu, Marathi, Romanized Hinglish, or English..."
-                className="w-full rounded-xl bg-[#F8F8FB] border border-[#ECECF1] p-4 text-[15px] text-[#252432] placeholder-[#777783]/60 leading-relaxed focus:outline-none focus:border-[#8175C9] focus:bg-white transition-colors resize-y"
+                className="w-full rounded-xl bg-[#F8F8FB] border border-[#ECECF1] p-3.5 sm:p-4 text-[15px] text-[#252432] placeholder-[#777783]/60 leading-relaxed focus:outline-none focus:border-[#8175C9] focus:bg-white transition-colors resize-y"
               />
               {mode === 'dialogue' && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
@@ -364,7 +364,7 @@ export function TtsView({
                       key={cue}
                       type="button"
                       onClick={() => setScript((prev) => `${prev.trimEnd()} ${cue} `)}
-                      className="px-2.5 py-1 rounded-lg bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] font-mono-tabular text-[#252432]"
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] font-mono-tabular text-[#252432]"
                     >
                       {cue}
                     </button>
@@ -373,17 +373,17 @@ export function TtsView({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
               <div className="text-xs text-[#777783] font-mono-tabular">
                 Estimated cost: <span className="text-[#252432] font-medium">{estimatedCost} cr</span> ·{' '}
                 {currentLangMeta?.providerStatus ?? 'Verified Native'}
               </div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-col xs:flex-row sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
                 <button
                   type="button"
                   disabled={isPreviewing || isGenerating}
                   onClick={handlePreviewVoice}
-                  className="px-4 py-2.5 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  className="min-h-[44px] sm:min-h-0 px-4 py-2.5 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] hover:border-[#B6A8E8] text-xs font-medium text-[#252432] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
                   {isPreviewing ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8175C9]" />
@@ -396,7 +396,7 @@ export function TtsView({
                   type="button"
                   disabled={isGenerating}
                   onClick={handleGenerate}
-                  className="px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center gap-2 transition-colors disabled:opacity-50"
+                  className="min-h-[44px] sm:min-h-0 px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
                   {isGenerating ? (
                     <>
@@ -437,7 +437,7 @@ export function TtsView({
         </div>
 
         {/* Right: Language, Regional Voices & Speaking Controls */}
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 h-fit luxury-shadow">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 h-fit luxury-shadow">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#777783]">
               Voice Configuration
@@ -537,7 +537,7 @@ export function TtsView({
               <h3 className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783]">
                 Speaker 2 Configuration
               </h3>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
                   type="text"
                   value={secondarySpeaker}

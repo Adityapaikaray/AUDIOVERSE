@@ -139,9 +139,9 @@ export function SfxView({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 space-y-6">
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-5 luxury-shadow">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
+        <div className="xl:col-span-2 space-y-5 sm:space-y-6">
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-5 luxury-shadow">
             <div>
               <label className="block text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783] mb-2">
                 Sound Effect Category
@@ -155,7 +155,7 @@ export function SfxView({
                       setCategory(cat);
                       setPrompt(SFX_QUICK_PROMPTS[cat][0]);
                     }}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+                    className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                       category === cat
                         ? 'bg-[#8175C9] border-[#8175C9] text-white'
                         : 'bg-[#F8F8FB] border-[#ECECF1] text-[#777783] hover:text-[#252432] hover:border-[#B6A8E8]'
@@ -221,7 +221,7 @@ export function SfxView({
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-[#ECECF1]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
               <span className="text-xs text-[#777783] font-mono-tabular">
                 Cost: <span className="text-[#252432] font-medium">3 credits</span> · Original Procedural WAV
               </span>
@@ -229,7 +229,7 @@ export function SfxView({
                 type="button"
                 disabled={isGenerating || isSaving}
                 onClick={handleSynthesize}
-                className="px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center gap-2 transition-colors disabled:opacity-50"
+                className="min-h-[44px] sm:min-h-0 w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-sm font-medium text-white flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 {isGenerating ? (
                   <>
@@ -258,7 +258,7 @@ export function SfxView({
           />
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 h-fit luxury-shadow">
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 h-fit luxury-shadow">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#8175C9]" strokeWidth={1.6} />
             <h2 className="text-base font-semibold text-[#252432]">Acoustic Synthesis Graph</h2>
