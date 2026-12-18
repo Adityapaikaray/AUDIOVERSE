@@ -21,6 +21,7 @@ import {
   type UiLocale,
   type UserProfile,
 } from '../types/studio';
+import { AiProviderSettingsView } from './settings/AiProviderSettingsView';
 
 interface SettingsViewProps {
   isAuthenticated: boolean;
@@ -444,46 +445,53 @@ export function SettingsView({
       )}
 
       {activeTab === 'providers' && (
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
-          <h2 className="text-base font-semibold text-[#252432]">
-            AI Provider Comparison & Language Fallback Matrix
-          </h2>
-          <p className="text-xs text-[#777783] leading-relaxed">
-            AUDIOVERSE AI routes speech through Gemini 3.8 TTS with automatic phonetic fallback for regional Indian locales when needed, and powers Indian sound effects via Gemini 4 Hydrogen + Web Audio DSP.
-          </p>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-[#ECECF1] text-[11px] uppercase tracking-[0.06em] text-[#777783]">
-                  <th className="py-2.5 px-3 font-medium">Language</th>
-                  <th className="py-2.5 px-3 font-medium">Native Script</th>
-                  <th className="py-2.5 px-3 font-medium">Region</th>
-                  <th className="py-2.5 px-3 font-medium">Provider Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECECF1] text-xs">
-                {LANGUAGES.map((lang) => (
-                  <tr key={lang.code}>
-                    <td className="py-2.5 px-3 text-[#252432] font-medium">
-                      {lang.label} <span className="text-[#777783]">({lang.code})</span>
-                    </td>
-                    <td className="py-2.5 px-3 text-[#252432]">
-                      {lang.nativeName} · {lang.script}
-                    </td>
-                    <td className="py-2.5 px-3 text-[#777783]">{lang.region}</td>
-                    <td
-                      className={`py-2.5 px-3 font-medium ${
-                        lang.providerStatus === 'Verified Native'
-                          ? 'text-[#389B75]'
-                          : 'text-[#B99A70]'
-                      }`}
-                    >
-                      {lang.providerStatus}
-                    </td>
+        <div className="space-y-8">
+          <AiProviderSettingsView
+            isAuthenticated={isAuthenticated}
+            onToast={onToast}
+            onSignIn={onSignIn}
+          />
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
+            <h2 className="text-base font-semibold text-[#252432]">
+              AI Provider Comparison & Language Fallback Matrix
+            </h2>
+            <p className="text-xs text-[#777783] leading-relaxed">
+              AUDIOVERSE AI routes speech through Gemini 3.8 TTS with automatic phonetic fallback for regional Indian locales when needed, and powers Indian sound effects via Gemini 4 Hydrogen + Web Audio DSP.
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-[#ECECF1] text-[11px] uppercase tracking-[0.06em] text-[#777783]">
+                    <th className="py-2.5 px-3 font-medium">Language</th>
+                    <th className="py-2.5 px-3 font-medium">Native Script</th>
+                    <th className="py-2.5 px-3 font-medium">Region</th>
+                    <th className="py-2.5 px-3 font-medium">Provider Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#ECECF1] text-xs">
+                  {LANGUAGES.map((lang) => (
+                    <tr key={lang.code}>
+                      <td className="py-2.5 px-3 text-[#252432] font-medium">
+                        {lang.label} <span className="text-[#777783]">({lang.code})</span>
+                      </td>
+                      <td className="py-2.5 px-3 text-[#252432]">
+                        {lang.nativeName} · {lang.script}
+                      </td>
+                      <td className="py-2.5 px-3 text-[#777783]">{lang.region}</td>
+                      <td
+                        className={`py-2.5 px-3 font-medium ${
+                          lang.providerStatus === 'Verified Native'
+                            ? 'text-[#389B75]'
+                            : 'text-[#B99A70]'
+                        }`}
+                      >
+                        {lang.providerStatus}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

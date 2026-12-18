@@ -1,16 +1,37 @@
 import { GoogleGenAI } from '@google/genai';
 import { LANGUAGES, type SfxCategory, type SfxSynthesisRecipe } from '../types/studio.ts';
+import { getDecryptedApiKeyForUser } from '../db/ai-connections.ts';
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-});
+async function getClientForUser(userId?: number): Promise<{ ai: GoogleGenAI; audioAi: GoogleGenAI }> {
+  let apiKey = process.env.GEMINI_API_KEY;
+  if (userId) {
+    try {
+      const userKey = await getDecryptedApiKeyForUser(userId);
+      if (userKey) {
+        apiKey = userKey;
+      }
+    } catch (e) {
+      console.error('Failed to load user BYOK key:', e);
+    }
+  }
 
-const audioAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  apiVersion: 'v1beta',
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-});
+  if (!apiKey) {
+    throw new Error('Gemini API key is not configured.');
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+
+  const audioAi = new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+
+  return { ai, audioAi };
+}
 
 export interface TtsGenerationInput {
   mode: 'single' | 'dialogue';
@@ -47,10 +68,9 @@ function estimateWavDurationSeconds(base64Wav: string): number {
 
 export async function generateSpeechWithGemini(
   input: TtsGenerationInput,
+  userId?: number,
 ): Promise<TtsGenerationOutput> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not configured on the server.');
-  }
+  const { audioAi } = await getClientForUser(userId);
 
   if (input.mode === 'dialogue') {
     const lines = input.text
@@ -168,7 +188,6 @@ export async function generateSpeechWithGemini(
       languageUsed: requestedLang,
     };
   } catch (err: unknown) {
-    // Provider fallback for experimental regional BCP-47 locales if rejected by the TTS endpoint
     const fallbackLocale =
       requestedLang === 'sa-IN' ? 'hi-IN' : requestedLang !== 'en-IN' ? 'en-IN' : null;
     if (!fallbackLocale) {
@@ -191,15 +210,16 @@ export async function generateSpeechWithGemini(
   }
 }
 
-export async function prepareIndianScriptWithGemini(params: {
-  text: string;
-  targetLanguage: string;
-  action: 'transliterate' | 'code_switch' | 'draft';
-  context?: string;
-}): Promise<{ resultText: string; notes: string }> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not configured on the server.');
-  }
+export async function prepareIndianScriptWithGemini(
+  params: {
+    text: string;
+    targetLanguage: string;
+    action: 'transliterate' | 'code_switch' | 'draft';
+    context?: string;
+  },
+  userId?: number,
+): Promise<{ resultText: string; notes: string }> {
+  const { ai } = await getClientForUser(userId);
 
   const langLabel =
     LANGUAGES.find((l) => l.code === params.targetLanguage)?.label ?? params.targetLanguage;
@@ -237,14 +257,15 @@ export async function prepareIndianScriptWithGemini(params: {
   return JSON.parse(raw) as { resultText: string; notes: string };
 }
 
-export async function generateSfxRecipeWithGemini(params: {
-  prompt: string;
-  category: SfxCategory;
-  durationSec: number;
-}): Promise<SfxSynthesisRecipe> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not configured on the server.');
-  }
+export async function generateSfxRecipeWithGemini(
+  params: {
+    prompt: string;
+    category: SfxCategory;
+    durationSec: number;
+  },
+  userId?: number,
+): Promise<SfxSynthesisRecipe> {
+  const { ai } = await getClientForUser(userId);
 
   const clampedDuration = Math.min(12, Math.max(0.5, params.durationSec));
 
@@ -320,15 +341,16 @@ export async function generateSfxRecipeWithGemini(params: {
   return parsed;
 }
 
-export async function transcribeAudioWithGemini(params: {
-  audioBase64: string;
-  mimeType: string;
-  includeTimestamps?: boolean;
-  languageHint?: string;
-}): Promise<{ transcript: string }> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not configured on the server.');
-  }
+export async function transcribeAudioWithGemini(
+  params: {
+    audioBase64: string;
+    mimeType: string;
+    includeTimestamps?: boolean;
+    languageHint?: string;
+  },
+  userId?: number,
+): Promise<{ transcript: string }> {
+  const { audioAi } = await getClientForUser(userId);
 
   const cleanBase64 = params.audioBase64.includes(',')
     ? params.audioBase64.split(',')[1] ?? ''
@@ -368,14 +390,15 @@ export async function transcribeAudioWithGemini(params: {
   return { transcript };
 }
 
-export async function translateScriptWithGemini(params: {
-  text: string;
-  targetLanguage: string;
-  tone?: string;
-}): Promise<{ translatedText: string; adaptationNotes: string }> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not configured on the server.');
-  }
+export async function translateScriptWithGemini(
+  params: {
+    text: string;
+    targetLanguage: string;
+    tone?: string;
+  },
+  userId?: number,
+): Promise<{ translatedText: string; adaptationNotes: string }> {
+  const { ai } = await getClientForUser(userId);
 
   const targetMeta =
     LANGUAGES.find((l) => l.code === params.targetLanguage)?.label ?? params.targetLanguage;
@@ -413,18 +436,19 @@ export async function translateScriptWithGemini(params: {
   return JSON.parse(raw) as { translatedText: string; adaptationNotes: string };
 }
 
-export async function generateCreativeScriptWithGemini(params: {
-  format: 'podcast' | 'audiobook' | 'youtube' | 'reels';
-  topic: string;
-  language: string;
-  tone: string;
-  durationSec?: number;
-  hostOne?: string;
-  hostTwo?: string;
-}): Promise<{ title: string; script: string; deliveryNotes: string }> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY is not configured on the server.');
-  }
+export async function generateCreativeScriptWithGemini(
+  params: {
+    format: 'podcast' | 'audiobook' | 'youtube' | 'reels';
+    topic: string;
+    language: string;
+    tone: string;
+    durationSec?: number;
+    hostOne?: string;
+    hostTwo?: string;
+  },
+  userId?: number,
+): Promise<{ title: string; script: string; deliveryNotes: string }> {
+  const { ai } = await getClientForUser(userId);
 
   const langLabel =
     LANGUAGES.find((l) => l.code === params.language)?.label ?? params.language;

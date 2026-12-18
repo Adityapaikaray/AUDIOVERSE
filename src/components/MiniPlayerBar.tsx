@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Download, Pause, Play, Sliders, Volume2, VolumeX, X } from 'lucide-react';
 import { downloadBase64Wav } from '../lib/audio-dsp';
 
@@ -47,6 +48,30 @@ export function MiniPlayerBar({
   onOpenInEditor,
   onClose,
 }: MiniPlayerBarProps) {
+  useEffect(() => {
+    if (!track) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        onTogglePlay();
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        const total = duration || track.durationSec || 1;
+        onSeek(Math.max(0, currentTime - 5));
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        const total = duration || track.durationSec || 1;
+        onSeek(Math.min(total, currentTime + 5));
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [track, currentTime, duration, onTogglePlay, onSeek]);
+
   if (!track) return null;
   const total = duration || track.durationSec || 1;
 

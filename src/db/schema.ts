@@ -108,13 +108,39 @@ export const conversionEvents = pgTable('conversion_events', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-export const usersRelations = relations(users, ({ many }) => ({
+export const userAiConnections = pgTable('user_ai_connections', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull()
+    .unique(),
+  provider: text('provider').notNull().default('gemini'),
+  connectionType: text('connection_type').notNull().default('managed'), // 'managed' | 'google_oauth' | 'gemini_api_key'
+  encryptedCredentials: text('encrypted_credentials').notNull().default(''),
+  encryptionKeyVersion: text('encryption_key_version').notNull().default('v1'),
+  googleAccountEmail: text('google_account_email').notNull().default(''),
+  googleProjectId: text('google_project_id').notNull().default(''),
+  credentialStatus: text('credential_status').notNull().default('active'), // 'active' | 'invalid' | 'expired'
+  keyFingerprint: text('key_fingerprint').notNull().default(''),
+  connectedAt: timestamp('connected_at').defaultNow().notNull(),
+  lastValidatedAt: timestamp('last_validated_at'),
+  lastUsedAt: timestamp('last_used_at'),
+  expiresAt: timestamp('expires_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const usersRelations = relations(users, ({ many, one }) => ({
   projects: many(projects),
   generations: many(generations),
   favoriteVoices: many(favoriteVoices),
   customVoices: many(customVoices),
   creditTransactions: many(creditTransactions),
   conversionEvents: many(conversionEvents),
+  aiConnection: one(userAiConnections, {
+    fields: [users.id],
+    references: [userAiConnections.userId],
+  }),
 }));
 
 export const projectsRelations = relations(projects, ({ one, many }) => ({
@@ -142,4 +168,12 @@ export const conversionEventsRelations = relations(conversionEvents, ({ one }) =
     references: [users.id],
   }),
 }));
+
+export const userAiConnectionsRelations = relations(userAiConnections, ({ one }) => ({
+  user: one(users, {
+    fields: [userAiConnections.userId],
+    references: [users.id],
+  }),
+}));
+
 

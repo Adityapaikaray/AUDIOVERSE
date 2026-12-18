@@ -308,23 +308,109 @@ app.get('/api/studio/bootstrap', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-const ALLOWED_ANALYTICS_RANGES = new Set<CreditAnalyticsRange>(['7d', '30d', '90d', '12m']);
+import {
+  getUserAiConnection,
+  saveUserApiKeyConnection,
+  removeUserAiConnection,
+} from './src/db/ai-connections.ts';
+import { GoogleGenAI } from '@google/genai';
 
-app.get('/api/analytics/credits', requireAuth, async (req: AuthRequest, res) => {
+app.get('/api/settings/ai-connection', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
-    const rawRange = typeof req.query['range'] === 'string' ? req.query['range'] : '30d';
-    const range: CreditAnalyticsRange = ALLOWED_ANALYTICS_RANGES.has(
-      rawRange as CreditAnalyticsRange,
-    )
-      ? (rawRange as CreditAnalyticsRange)
-      : '30d';
-    const analytics = await getCreditAnalyticsForUser(user, range);
-    res.json(analytics);
+    const conn = await getUserAiConnection(user.id);
+    res.json(conn);
   } catch (error: unknown) {
-    console.error('Credit analytics route error:', error);
-    const message = error instanceof Error ? error.message : 'Failed to fetch credit analytics.';
-    res.status(500).json({ error: message });
+    console.error('Get AI connection error:', error);
+    res.status(500).json({ error: 'Failed to fetch AI provider connection status.' });
+  }
+});
+
+app.post('/api/settings/gemini-key', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    const rate = checkRateLimit(`gemini_key:${user.uid}`, 10, 60_000);
+    if (!rate.allowed) {
+      res.status(429).json({ error: 'Rate limit exceeded. Please wait before saving another key.' });
+      return;
+    }
+
+    const { apiKey } = req.body ?? {};
+    if (typeof apiKey !== 'string' || !apiKey.trim() || apiKey.trim().length < 20) {
+      res.status(400).json({ error: 'Valid Gemini API key is required.' });
+      return;
+    }
+
+    const trimmedKey = apiKey.trim();
+    // Validate key via test request to Gemini
+    try {
+      const testAi = new GoogleGenAI({ apiKey: trimmedKey });
+      await testAi.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: 'ping',
+        store: false,
+      });
+    } catch (testErr: unknown) {
+      const msg = testErr instanceof Error ? testErr.message : 'Invalid Gemini API key.';
+      res.status(400).json({
+        error: `Your Gemini API key could not be verified. Check the key and try again. (${msg})`,
+      });
+      return;
+    }
+
+    const saved = await saveUserApiKeyConnection(user.id, trimmedKey);
+    res.json({ success: true, ...saved });
+  } catch (error: unknown) {
+    console.error('Save Gemini key error:', error);
+    res.status(500).json({ error: 'Failed to save Gemini API key securely.' });
+  }
+});
+
+app.post('/api/settings/gemini-key/test', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    const { apiKey } = req.body ?? {};
+    const keyToTest = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : null;
+
+    let targetKey = keyToTest;
+    if (!targetKey) {
+      const conn = await getUserAiConnection(user.id);
+      if (conn.connectionType !== 'gemini_api_key') {
+        res.status(400).json({ error: 'No active Gemini API key found to test.' });
+        return;
+      }
+      const { getDecryptedApiKeyForUser } = await import('./src/db/ai-connections.ts');
+      targetKey = await getDecryptedApiKeyForUser(user.id);
+    }
+
+    if (!targetKey) {
+      res.status(400).json({ error: 'API key is required for testing.' });
+      return;
+    }
+
+    const testAi = new GoogleGenAI({ apiKey: targetKey });
+    await testAi.interactions.create({
+      model: 'gemini-4-hydrogen',
+      input: 'ping',
+      store: false,
+    });
+
+    res.json({ success: true, message: 'Gemini connected successfully.' });
+  } catch (error: unknown) {
+    console.error('Test Gemini key error:', error);
+    const msg = error instanceof Error ? error.message : 'Verification failed.';
+    res.status(400).json({ error: `Your Gemini API key could not be verified: ${msg}` });
+  }
+});
+
+app.delete('/api/settings/ai-connection', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    const cleared = await removeUserAiConnection(user.id);
+    res.json({ success: true, ...cleared });
+  } catch (error: unknown) {
+    console.error('Remove AI connection error:', error);
+    res.status(500).json({ error: 'Failed to disconnect AI provider.' });
   }
 });
 
@@ -415,12 +501,15 @@ app.post('/api/script/prepare', requireAuth, async (req: AuthRequest, res) => {
     const validAction =
       action === 'code_switch' || action === 'draft' ? action : 'transliterate';
 
-    const result = await prepareIndianScriptWithGemini({
-      text: text.trim(),
-      targetLanguage: validLang,
-      action: validAction,
-      context: typeof context === 'string' ? context.slice(0, 300) : '',
-    });
+    const result = await prepareIndianScriptWithGemini(
+      {
+        text: text.trim(),
+        targetLanguage: validLang,
+        action: validAction,
+        context: typeof context === 'string' ? context.slice(0, 300) : '',
+      },
+      user.id,
+    );
     res.json(result);
   } catch (error: unknown) {
     console.error('Script prepare error:', error);
@@ -471,9 +560,8 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
 
     const cleanLanguage = ALLOWED_LANGUAGES.has(language) ? language : 'en-IN';
     const cleanText = text.trim();
-    const creditCost = isPreview
-      ? 2
-      : Math.max(5, Math.min(40, Math.ceil(cleanText.length / 80) * 5));
+    const characterCount = Array.from(cleanText).length;
+    const creditCost = isPreview ? 2 : Math.max(1, characterCount);
 
     const validAnalyticsCategory = CREDIT_USAGE_CATEGORIES.includes(analyticsCategory)
       ? analyticsCategory
@@ -492,19 +580,22 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
     }
 
     try {
-      const ttsResult = await generateSpeechWithGemini({
-        mode: mode === 'dialogue' ? 'dialogue' : 'single',
-        text: cleanText,
-        voice,
-        language: cleanLanguage,
-        stylePrompt: typeof stylePrompt === 'string' ? stylePrompt.slice(0, 300) : '',
-        secondarySpeaker:
-          typeof secondarySpeaker === 'string' ? secondarySpeaker.slice(0, 40) : undefined,
-        secondaryVoice: typeof secondaryVoice === 'string' ? secondaryVoice : undefined,
-        secondaryStyle:
-          typeof secondaryStyle === 'string' ? secondaryStyle.slice(0, 300) : undefined,
-        useVoiceDesignModel: Boolean(useVoiceDesignModel),
-      });
+      const ttsResult = await generateSpeechWithGemini(
+        {
+          mode: mode === 'dialogue' ? 'dialogue' : 'single',
+          text: cleanText,
+          voice,
+          language: cleanLanguage,
+          stylePrompt: typeof stylePrompt === 'string' ? stylePrompt.slice(0, 300) : '',
+          secondarySpeaker:
+            typeof secondarySpeaker === 'string' ? secondarySpeaker.slice(0, 40) : undefined,
+          secondaryVoice: typeof secondaryVoice === 'string' ? secondaryVoice : undefined,
+          secondaryStyle:
+            typeof secondaryStyle === 'string' ? secondaryStyle.slice(0, 300) : undefined,
+          useVoiceDesignModel: Boolean(useVoiceDesignModel),
+        },
+        user.id,
+      );
 
       if (isPreview) {
         res.json({
@@ -611,11 +702,14 @@ app.post('/api/sfx/recipe', requireAuth, async (req: AuthRequest, res) => {
     }
 
     try {
-      const recipe = await generateSfxRecipeWithGemini({
-        prompt: prompt.trim(),
-        category: validCategory,
-        durationSec: numericDuration,
-      });
+      const recipe = await generateSfxRecipeWithGemini(
+        {
+          prompt: prompt.trim(),
+          category: validCategory,
+          durationSec: numericDuration,
+        },
+        user.id,
+      );
 
       void recordConversionEvent({
         userId: user.id,
@@ -701,12 +795,15 @@ app.post('/api/audio/transcribe', requireAuth, async (req: AuthRequest, res) => 
     }
 
     try {
-      const result = await transcribeAudioWithGemini({
-        audioBase64,
-        mimeType: safeMime,
-        includeTimestamps: Boolean(includeTimestamps),
-        languageHint: typeof languageHint === 'string' ? languageHint.slice(0, 80) : '',
-      });
+      const result = await transcribeAudioWithGemini(
+        {
+          audioBase64,
+          mimeType: safeMime,
+          includeTimestamps: Boolean(includeTimestamps),
+          languageHint: typeof languageHint === 'string' ? languageHint.slice(0, 80) : '',
+        },
+        user.id,
+      );
 
       void recordConversionEvent({
         userId: user.id,
@@ -753,11 +850,14 @@ app.post('/api/audio/translate', requireAuth, async (req: AuthRequest, res) => {
     }
     const validLang = ALLOWED_LANGUAGES.has(targetLanguage) ? targetLanguage : 'hi-IN';
 
-    const result = await translateScriptWithGemini({
-      text: text.trim(),
-      targetLanguage: validLang,
-      tone: typeof tone === 'string' ? tone.slice(0, 120) : 'Natural studio delivery',
-    });
+    const result = await translateScriptWithGemini(
+      {
+        text: text.trim(),
+        targetLanguage: validLang,
+        tone: typeof tone === 'string' ? tone.slice(0, 120) : 'Natural studio delivery',
+      },
+      user.id,
+    );
 
     res.json(result);
   } catch (error: unknown) {
@@ -798,15 +898,18 @@ app.post('/api/creative/script', requireAuth, async (req: AuthRequest, res) => {
         : 'youtube';
     const validLang = ALLOWED_LANGUAGES.has(language) ? language : 'hi-IN';
 
-    const draft = await generateCreativeScriptWithGemini({
-      format: validFormat,
-      topic: topic.trim(),
-      language: validLang,
-      tone: typeof tone === 'string' ? tone.slice(0, 100) : 'Engaging and clear',
-      durationSec: Number(durationSec) || 30,
-      hostOne: typeof hostOne === 'string' ? hostOne.slice(0, 30) : 'Ananya',
-      hostTwo: typeof hostTwo === 'string' ? hostTwo.slice(0, 30) : 'Aarav',
-    });
+    const draft = await generateCreativeScriptWithGemini(
+      {
+        format: validFormat,
+        topic: topic.trim(),
+        language: validLang,
+        tone: typeof tone === 'string' ? tone.slice(0, 100) : 'Engaging and clear',
+        durationSec: Number(durationSec) || 30,
+        hostOne: typeof hostOne === 'string' ? hostOne.slice(0, 30) : 'Ananya',
+        hostTwo: typeof hostTwo === 'string' ? hostTwo.slice(0, 30) : 'Aarav',
+      },
+      user.id,
+    );
 
     res.json(draft);
   } catch (error: unknown) {

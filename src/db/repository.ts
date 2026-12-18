@@ -19,7 +19,7 @@ import {
 } from '../types/studio.ts';
 
 const ADMIN_EMAIL = 'adityapaikaray31@gmail.com';
-const STARTER_CREDITS = 1000;
+const STARTER_CREDITS = 10000;
 
 export async function getOrCreateUser(params: {
   uid: string;
@@ -78,7 +78,7 @@ export async function getOrCreateUser(params: {
       await tx.insert(creditTransactions).values({
         userId: createdUser.id,
         amount: STARTER_CREDITS,
-        reason: 'Starter studio welcome credits',
+        reason: 'Welcome Bonus – 10,000 Credits',
         balanceAfter: createdUser.creditsBalance,
       });
 

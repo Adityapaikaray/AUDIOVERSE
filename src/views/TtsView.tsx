@@ -80,7 +80,8 @@ export function TtsView({
   }, [initialTemplate]);
 
   const currentLangMeta = LANGUAGES.find((l) => l.code === language);
-  const estimatedCost = Math.max(5, Math.min(40, Math.ceil(script.trim().length / 80) * 5));
+  const characterCount = Array.from(script).length;
+  const estimatedCost = characterCount;
 
   useEffect(() => {
     if (!rawAudioBase64) return;
