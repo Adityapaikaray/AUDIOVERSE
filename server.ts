@@ -81,6 +81,12 @@ dotenv.config();
 const app = express();
 app.set('trust proxy', true);
 app.use(express.json({ limit: '15mb' }));
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'microphone=(), geolocation=(), camera=()');
+  next();
+});
 
 function resolveCanonicalOrigin(req: express.Request): string {
   const configured = process.env.CANONICAL_ORIGIN?.trim().replace(/\/+$/, '');
@@ -454,6 +460,7 @@ async function syncAuthenticatedUser(req: AuthRequest) {
   return getOrCreateUser({
     uid,
     email,
+    emailVerified: req.user!.email_verified === true,
     displayName,
     photoUrl,
     sourcePath: extractRefererPath(req),

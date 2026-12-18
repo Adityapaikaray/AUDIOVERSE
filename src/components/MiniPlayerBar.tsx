@@ -59,7 +59,6 @@ export function MiniPlayerBar({
         onTogglePlay();
       } else if (e.code === 'ArrowLeft') {
         e.preventDefault();
-        const total = duration || track.durationSec || 1;
         onSeek(Math.max(0, currentTime - 5));
       } else if (e.code === 'ArrowRight') {
         e.preventDefault();

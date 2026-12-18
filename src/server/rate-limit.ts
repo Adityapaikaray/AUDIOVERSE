@@ -21,6 +21,15 @@ export function checkRateLimit(
     return { allowed: false, retryAfterSec };
   }
 
+  if (buckets.size > 2000) {
+    for (const [bucketKey, bucketVal] of buckets.entries()) {
+      const latest = bucketVal.timestamps[bucketVal.timestamps.length - 1] ?? 0;
+      if (latest <= cutoff) {
+        buckets.delete(bucketKey);
+      }
+    }
+  }
+
   entry.timestamps.push(now);
   buckets.set(key, entry);
   return { allowed: true, retryAfterSec: 0 };

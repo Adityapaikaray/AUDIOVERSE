@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { auth, authFetch, logOut, signInWithGoogle } from './lib/firebase';
 import { initGoogleAnalyticsIfConfigured, syncDocumentSeo, trackConversionEvent } from './lib/analytics';
@@ -111,6 +111,61 @@ function StudioViewFallback() {
       </div>
     </div>
   );
+}
+
+class StudioErrorBoundary extends Component<
+  { children: ReactNode; resetKey: string; onResetToDashboard: () => void },
+  { hasError: boolean }
+> {
+  constructor(props: { children: ReactNode; resetKey: string; onResetToDashboard: () => void }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-2xl bg-white border border-[#ECECF1] p-8 text-center space-y-4 luxury-shadow">
+          <h2 className="text-lg font-semibold text-[#252432]">
+            Workspace View Interrupted
+          </h2>
+          <p className="text-sm text-[#777783] max-w-md mx-auto">
+            This studio section could not be rendered right now. Your saved projects and API connections remain safe.
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false })}
+              className="px-4 py-2 rounded-xl border border-[#ECECF1] text-xs font-medium text-[#252432] hover:border-[#8175C9]"
+            >
+              Retry View
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false });
+                this.props.onResetToDashboard();
+              }}
+              className="px-4 py-2 rounded-xl bg-[#8175C9] text-white text-xs font-medium hover:bg-[#6E62B6]"
+            >
+              Return to Dashboard
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 const REGIONAL_STUDIO_SET = new Set<RegionalLanguageStudioId>([
@@ -617,6 +672,7 @@ export default function App() {
             miniTrack ? 'pb-36 md:pb-28' : ''
           }`}
         >
+          <StudioErrorBoundary resetKey={activeView} onResetToDashboard={() => navigateTo('dashboard')}>
           <Suspense fallback={<StudioViewFallback />}>
             <div key={activeView} className="animate-studio-enter">
             {activeView === 'dashboard' && (
@@ -940,6 +996,7 @@ export default function App() {
             )}
             </div>
           </Suspense>
+          </StudioErrorBoundary>
         </main>
       </div>
 

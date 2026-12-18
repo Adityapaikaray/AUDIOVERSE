@@ -5,7 +5,6 @@ import {
   FolderKanban,
   Heart,
   Play,
-  Sparkles,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { authFetch } from '../lib/firebase';

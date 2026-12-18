@@ -6,30 +6,36 @@ export interface AuthRequest extends Request {
   user?: DecodedIdToken;
 }
 
-export const requireAuth = async (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction,
-): Promise<void> => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Unauthorized: Please sign in to continue.' });
-    return;
-  }
+export function createRequireAuth(
+  verifyIdToken: (token: string) => Promise<DecodedIdToken>,
+) {
+  return async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Unauthorized: Please sign in to continue.' });
+      return;
+    }
 
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
-    res.status(401).json({ error: 'Unauthorized: Empty authentication token.' });
-    return;
-  }
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (!token) {
+      res.status(401).json({ error: 'Unauthorized: Empty authentication token.' });
+      return;
+    }
 
-  try {
-    req.user = await adminAuth.verifyIdToken(token);
-    next();
-    return;
-  } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
-    res.status(401).json({ error: 'Unauthorized: Invalid or expired session token.' });
-    return;
-  }
-};
+    try {
+      req.user = await verifyIdToken(token);
+      next();
+      return;
+    } catch (error) {
+      console.error('Error verifying Firebase ID token:', error);
+      res.status(401).json({ error: 'Unauthorized: Invalid or expired session token.' });
+      return;
+    }
+  };
+}
+
+export const requireAuth = createRequireAuth((token) => adminAuth.verifyIdToken(token));

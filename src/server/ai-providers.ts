@@ -53,12 +53,21 @@ function extractGeminiUsage(interaction: unknown): TokenUsageMetrics {
   };
 }
 
+export function redactProviderSecrets(text: string): string {
+  return text
+    .replace(/\bAIza[A-Za-z0-9_-]{8,}\b/g, '[redacted-key]')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, '[redacted-key]')
+    .replace(/\bsk_[A-Za-z0-9_-]{8,}\b/g, '[redacted-key]')
+    .replace(/\bBearer\s+[A-Za-z0-9._-]{8,}/gi, 'Bearer [redacted]')
+    .replace(/([?&]key=)[^&\s"']+/gi, '$1[redacted]');
+}
+
 function classifyUpstreamHttpError(
   provider: 'gemini' | 'openai' | 'elevenlabs',
   err: unknown,
 ): ProviderUpstreamError {
   if (err instanceof ProviderUpstreamError) return err;
-  const raw = err instanceof Error ? err.message : String(err);
+  const raw = redactProviderSecrets(err instanceof Error ? err.message : String(err));
   const statusMatch = raw.match(/\b(401|403|404|429|400|500|502|503)\b/);
   const status = statusMatch ? Number(statusMatch[1]) : 502;
   const code =
@@ -617,7 +626,7 @@ async function openAiChatJson<T>(
   });
 
   if (!response.ok) {
-    const errorText = await response.text().catch(() => '');
+    const errorText = redactProviderSecrets(await response.text().catch(() => ''));
     const code =
       response.status === 401 || response.status === 403
         ? 'PROVIDER_AUTH_FAILED'
@@ -688,7 +697,7 @@ export async function generateSpeechWithOpenAi(
   });
 
   if (!response.ok) {
-    const errorText = await response.text().catch(() => '');
+    const errorText = redactProviderSecrets(await response.text().catch(() => ''));
     const code =
       response.status === 401 || response.status === 403
         ? 'PROVIDER_AUTH_FAILED'
@@ -864,7 +873,7 @@ export async function transcribeAudioWithOpenAi(
   });
 
   if (!response.ok) {
-    const errorText = await response.text().catch(() => '');
+    const errorText = redactProviderSecrets(await response.text().catch(() => ''));
     const code =
       response.status === 401 || response.status === 403
         ? 'PROVIDER_AUTH_FAILED'
@@ -908,7 +917,7 @@ export async function generateSpeechWithElevenLabs(
   );
 
   if (!response.ok) {
-    const errorText = await response.text().catch(() => '');
+    const errorText = redactProviderSecrets(await response.text().catch(() => ''));
     const code =
       response.status === 401 || response.status === 403
         ? 'PROVIDER_AUTH_FAILED'

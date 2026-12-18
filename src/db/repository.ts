@@ -16,13 +16,14 @@ const ADMIN_EMAIL = 'adityapaikaray31@gmail.com';
 export async function getOrCreateUser(params: {
   uid: string;
   email: string;
+  emailVerified?: boolean;
   displayName?: string;
   photoUrl?: string;
   sourcePath?: string;
 }) {
   try {
     const normalizedEmail = params.email.trim().toLowerCase();
-    const isDefaultAdmin = normalizedEmail === ADMIN_EMAIL;
+    const isDefaultAdmin = params.emailVerified === true && normalizedEmail === ADMIN_EMAIL;
 
     const existing = await db
       .select()
