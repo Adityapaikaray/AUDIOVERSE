@@ -1,3 +1,4 @@
+/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { auth, authFetch, logOut, signInWithGoogle } from './lib/firebase';
@@ -10,6 +11,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { StudioHeader } from './components/StudioHeader';
 import { ToastStack, type ToastItem } from './components/ToastStack';
+import { AudioverseIntro } from './components/AudioverseIntro';
 import { DashboardView } from './views/DashboardView';
 import type { RegionalLanguageStudioId } from './views/RegionalStudioView';
 import type {
@@ -938,6 +940,7 @@ export default function App() {
         toasts={toasts}
         onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
       />
+      <AudioverseIntro />
     </div>
   );
 }

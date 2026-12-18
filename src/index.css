@@ -1,3 +1,4 @@
+/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 @import "tailwindcss";
 
 @layer base {
@@ -91,11 +92,130 @@
   animation: studioViewEnter 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.audioverse-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #fafafc;
+  color: #26242f;
+  animation: audioverse-intro-exit 480ms ease 3.02s forwards;
+}
+
+.audioverse-intro__content {
+  display: flex;
+  width: min(88vw, 620px);
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.audioverse-intro__wave {
+  width: min(100%, 520px);
+  height: auto;
+  overflow: visible;
+}
+
+.audioverse-intro__wave-path {
+  stroke-dasharray: 730;
+  stroke-dashoffset: 730;
+  animation: audioverse-wave-draw 1.25s cubic-bezier(.42, 0, .24, 1) .15s forwards,
+    audioverse-wave-breathe 1.2s ease-in-out 1.4s 1 both;
+}
+
+.audioverse-intro__wave-halo {
+  opacity: 0;
+  filter: blur(8px);
+  animation: audioverse-wave-halo 1.2s ease-in-out 1.65s 1 both;
+}
+
+.audioverse-intro__brand {
+  margin-top: 12px;
+  opacity: 0;
+  transform: translateY(9px);
+  animation: audioverse-brand-in 620ms cubic-bezier(.2, .75, .25, 1) 1.12s forwards;
+}
+
+.audioverse-intro__eyebrow {
+  margin: 0;
+  color: #26242f;
+  font-size: clamp(1.55rem, 5vw, 2.35rem);
+  font-weight: 650;
+  letter-spacing: .18em;
+  line-height: 1.2;
+}
+
+.audioverse-intro__brand h1 {
+  margin: 12px 0 0;
+  color: #808087;
+  font-size: clamp(.95rem, 2.8vw, 1.14rem);
+  font-weight: 400;
+  letter-spacing: .015em;
+}
+
+.audioverse-intro__caption {
+  margin: 28px 0 0;
+  color: #8075c3;
+  font-size: .67rem;
+  font-weight: 550;
+  letter-spacing: .16em;
+  opacity: 0;
+  text-transform: uppercase;
+  animation: audioverse-caption-in 500ms ease 2.05s forwards;
+}
+
+.audioverse-intro__skip {
+  position: absolute;
+  top: max(20px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  min-height: 42px;
+  padding: 0 15px;
+  border: 1px solid #e5e3ed;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .82);
+  color: #5d5b68;
+  font-size: .78rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.audioverse-intro__skip:hover { border-color: #8075c3; color: #6559ad; }
+.audioverse-intro__skip span { margin-left: 5px; color: #8075c3; }
+
+.audioverse-intro--reduced { animation-duration: 280ms; animation-delay: 420ms; }
+.audioverse-intro--reduced .audioverse-intro__wave-path,
+.audioverse-intro--reduced .audioverse-intro__wave-halo,
+.audioverse-intro--reduced .audioverse-intro__brand,
+.audioverse-intro--reduced .audioverse-intro__caption { animation: none; opacity: 1; transform: none; stroke-dashoffset: 0; }
+.audioverse-intro--reduced .audioverse-intro__wave-halo { opacity: .1; }
+
+@keyframes audioverse-wave-draw { to { stroke-dashoffset: 0; } }
+@keyframes audioverse-wave-breathe { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
+@keyframes audioverse-wave-halo { 0%, 100% { opacity: 0; } 45% { opacity: .12; } }
+@keyframes audioverse-brand-in { to { opacity: 1; transform: translateY(0); } }
+@keyframes audioverse-caption-in { to { opacity: 1; } }
+@keyframes audioverse-intro-exit { to { opacity: 0; visibility: hidden; pointer-events: none; } }
+
+@media (max-width: 480px) {
+  .audioverse-intro__content { width: 88vw; }
+  .audioverse-intro__wave { width: 100%; }
+  .audioverse-intro__brand { margin-top: 8px; }
+  .audioverse-intro__caption { margin-top: 22px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .studio-wave-bar,
   .animate-studio-enter {
     animation: none !important;
   }
+  .audioverse-intro { animation-delay: 420ms; animation-duration: 280ms; }
+  .audioverse-intro__wave-path,
+  .audioverse-intro__wave-halo,
+  .audioverse-intro__brand,
+  .audioverse-intro__caption { animation: none !important; opacity: 1; transform: none; stroke-dashoffset: 0; }
+  .audioverse-intro__wave-halo { opacity: .1; }
   *,
   *::before,
   *::after {
