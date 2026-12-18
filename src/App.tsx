@@ -1,4 +1,3 @@
-/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { auth, authFetch, logOut, signInWithGoogle } from './lib/firebase';

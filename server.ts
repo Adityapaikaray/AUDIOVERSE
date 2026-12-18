@@ -1,4 +1,3 @@
-/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 import express from 'express';
 import fs from 'fs';
 import path from 'path';

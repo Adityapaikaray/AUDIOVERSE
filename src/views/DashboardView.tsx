@@ -1,4 +1,3 @@
-/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 import {
   ArrowRight,
   AudioLines,

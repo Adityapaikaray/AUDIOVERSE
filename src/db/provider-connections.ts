@@ -1,4 +1,3 @@
-/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 import { and, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import { userProviderConnections } from './schema.ts';

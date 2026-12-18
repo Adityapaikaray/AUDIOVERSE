@@ -1,4 +1,3 @@
-/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 CREATE TABLE IF NOT EXISTS user_provider_connections (
   id serial PRIMARY KEY,
   user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,

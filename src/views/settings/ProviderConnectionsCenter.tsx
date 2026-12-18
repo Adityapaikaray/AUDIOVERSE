@@ -1,4 +1,3 @@
-/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 import { useCallback, useEffect, useState } from 'react';
 import { Check, ExternalLink, Eye, EyeOff, KeyRound, Loader2, Plus, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
 import { authFetch } from '../../lib/firebase';
