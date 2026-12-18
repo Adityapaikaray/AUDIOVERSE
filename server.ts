@@ -27,9 +27,12 @@ import {
 import {
   generateCreativeScriptWithGemini,
   generateSfxRecipeWithGemini,
+  generateSpeechWithElevenLabs,
   generateSpeechWithGemini,
+  generateSpeechWithOpenAi,
   prepareIndianScriptWithGemini,
   transcribeAudioWithGemini,
+  transcribeAudioWithOpenAi,
   translateScriptWithGemini,
 } from './src/server/ai-providers.ts';
 import { checkRateLimit } from './src/server/rate-limit.ts';
@@ -312,6 +315,7 @@ import {
   getUserAiConnection,
   saveUserApiKeyConnection,
   removeUserAiConnection,
+  getDecryptedApiKeyForUser,
 } from './src/db/ai-connections.ts';
 import { GoogleGenAI } from '@google/genai';
 import { CredentialStorageError } from './src/server/encryption.ts';
@@ -361,21 +365,21 @@ app.post('/api/settings/provider-connections', requireAuth, async (req: AuthRequ
     if (error instanceof CredentialStorageError) {
       console.error('Provider credential encryption failed:', error.code);
       const message = error.code === 'KMS_CONFIG_MISSING'
-        ? 'Secure key storage is not configured. Contact the AUDIOVERSE administrator.'
+        ? 'KMS configuration missing. Environment variables GOOGLE_CLOUD_PROJECT, KMS_LOCATION, KMS_KEY_RING, and KMS_KEY_NAME must be configured on Cloud Run.'
         : error.code === 'KMS_PERMISSION_DENIED'
-          ? 'Secure key storage permission is missing. Contact the AUDIOVERSE administrator.'
+          ? 'KMS permission denied. Cloud Run service account lacks roles/cloudkms.cryptoKeyEncrypterDecrypter on the key.'
           : error.code === 'KMS_KEY_NOT_FOUND'
-            ? 'Secure key storage is misconfigured. Contact the AUDIOVERSE administrator.'
+            ? 'KMS key not found. Ensure key ring "audioverse" and key "user-provider-credentials" exist in Cloud KMS.'
           : error.code === 'LEGACY_KEY_UNAVAILABLE'
-            ? 'An existing saved credential needs its previous encryption key. Contact the AUDIOVERSE administrator.'
-            : error.code === 'KMS_IDENTITY_UNAVAILABLE'
-              ? 'The server identity could not access secure key storage. Contact the AUDIOVERSE administrator.'
-              : 'Secure key storage is temporarily unavailable. Please try again later.';
-      res.status(503).json({ error: message });
+            ? 'An existing saved credential requires its previous encryption key.'
+          : error.code === 'KMS_IDENTITY_UNAVAILABLE'
+            ? 'The server identity could not access Cloud KMS.'
+            : 'Cloud KMS encryption service is temporarily unavailable. Please try again later.';
+      res.status(503).json({ error: message, code: error.code });
       return;
     }
-    console.error('Provider credential persistence failed: database storage unavailable.');
-    res.status(503).json({ error: 'Unable to store this provider connection. Please try again later.' });
+    console.error('Provider credential persistence failed: database storage unavailable.', error);
+    res.status(503).json({ error: 'Database storage unavailable. Cloud SQL could not persist the connection.' });
   }
 });
 
@@ -392,20 +396,26 @@ app.post('/api/settings/provider-connections/test', requireAuth, async (req: Aut
     try { valid = await PROVIDERS[provider].validate(key); } catch { /* redact provider/network details */ }
     await recordProviderValidation(user.id, provider, valid);
     res.setHeader('Cache-Control', 'no-store');
-    if (!valid) { res.status(400).json({ error: `${PROVIDERS[provider].name} rejected the saved key.` }); return; }
+    if (!valid) { res.status(400).json({ error: `${PROVIDERS[provider].name} rejected the saved key. Please check the key.` }); return; }
     res.json({ success: true, message: `${PROVIDERS[provider].name} connection verified.` });
   } catch (error) {
     if (error instanceof CredentialStorageError) {
       console.error('Provider credential decryption failed:', error.code);
       const message = error.code === 'KMS_PERMISSION_DENIED'
-        ? 'Secure key storage permission is missing. Contact the AUDIOVERSE administrator.'
-        : error.code === 'KMS_KEY_NOT_FOUND' || error.code === 'KMS_CONFIG_MISSING' || error.code === 'LEGACY_KEY_UNAVAILABLE'
-          ? 'Secure key storage is misconfigured. Contact the AUDIOVERSE administrator.'
-          : 'Secure key storage is temporarily unavailable. Please try again later.';
-      res.status(503).json({ error: message });
+        ? 'KMS permission denied. Cloud Run service account lacks roles/cloudkms.cryptoKeyEncrypterDecrypter on the key.'
+        : error.code === 'KMS_KEY_NOT_FOUND'
+          ? 'KMS key not found. Ensure key ring "audioverse" and key "user-provider-credentials" exist in Cloud KMS.'
+        : error.code === 'KMS_CONFIG_MISSING'
+          ? 'KMS configuration missing. Environment variables must be configured on Cloud Run.'
+        : error.code === 'LEGACY_KEY_UNAVAILABLE'
+          ? 'An existing saved credential requires its previous encryption key.'
+        : error.code === 'KMS_IDENTITY_UNAVAILABLE'
+          ? 'The server identity could not access Cloud KMS.'
+          : 'Cloud KMS encryption service is temporarily unavailable. Please try again later.';
+      res.status(503).json({ error: message, code: error.code });
       return;
     }
-    console.error('Provider connection test failed.');
+    console.error('Provider connection test failed:', error);
     res.status(502).json({ error: 'Connection test failed. Try again later.' });
   }
 });
@@ -667,41 +677,93 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
     const cleanLanguage = ALLOWED_LANGUAGES.has(language) ? language : 'en-IN';
     const cleanText = text.trim();
     const characterCount = Array.from(cleanText).length;
-    const creditCost = isPreview ? 2 : Math.max(1, characterCount);
 
+    const requestedProvider = typeof req.body?.provider === 'string' ? req.body.provider.toLowerCase() : '';
+    let chosenProvider = 'managed';
+    let byokKey: string | null = null;
+
+    if (requestedProvider === 'openai') {
+      byokKey = await getProviderKey(user.id, 'openai');
+      if (!byokKey) {
+        res.status(400).json({ error: 'OpenAI API key not connected. Connect it in API Connections first.' });
+        return;
+      }
+      chosenProvider = 'openai';
+    } else if (requestedProvider === 'elevenlabs') {
+      byokKey = await getProviderKey(user.id, 'elevenlabs');
+      if (!byokKey) {
+        res.status(400).json({ error: 'ElevenLabs API key not connected. Connect it in API Connections first.' });
+        return;
+      }
+      chosenProvider = 'elevenlabs';
+    } else if (requestedProvider === 'gemini') {
+      byokKey = (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
+      if (!byokKey) {
+        res.status(400).json({ error: 'Gemini API key not connected. Connect it in API Connections first.' });
+        return;
+      }
+      chosenProvider = 'gemini';
+    } else {
+      const geminiByok = (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
+      if (geminiByok) {
+        byokKey = geminiByok;
+        chosenProvider = 'gemini';
+      }
+    }
+
+    const isByok = Boolean(byokKey);
+    const creditCost = isByok ? 0 : isPreview ? 2 : Math.max(1, characterCount);
     const validAnalyticsCategory = CREDIT_USAGE_CATEGORIES.includes(analyticsCategory)
       ? analyticsCategory
       : '';
-    const txReason = isPreview
-      ? `Voice preview (${voice})${validAnalyticsCategory ? ` · ${validAnalyticsCategory}` : ''}`
-      : `${validAnalyticsCategory || 'TTS generation'} (${cleanLanguage})`;
 
-    const debitedUser = await deductCreditsAtomically(user.id, creditCost, txReason);
+    let debitedUser = user;
+    if (creditCost > 0) {
+      const txReason = isPreview
+        ? `Voice preview (${voice})${validAnalyticsCategory ? ` · ${validAnalyticsCategory}` : ''}`
+        : `${validAnalyticsCategory || 'TTS generation'} (${cleanLanguage})`;
 
-    if (!debitedUser) {
-      res.status(402).json({
-        error: `Insufficient credits. This generation requires ${creditCost} credits.`,
-      });
-      return;
+      const debited = await deductCreditsAtomically(user.id, creditCost, txReason);
+      if (!debited) {
+        res.status(402).json({
+          error: `Insufficient credits. This generation requires ${creditCost} credits.`,
+        });
+        return;
+      }
+      debitedUser = debited;
     }
 
     try {
-      const ttsResult = await generateSpeechWithGemini(
-        {
-          mode: mode === 'dialogue' ? 'dialogue' : 'single',
-          text: cleanText,
-          voice,
-          language: cleanLanguage,
-          stylePrompt: typeof stylePrompt === 'string' ? stylePrompt.slice(0, 300) : '',
-          secondarySpeaker:
-            typeof secondarySpeaker === 'string' ? secondarySpeaker.slice(0, 40) : undefined,
-          secondaryVoice: typeof secondaryVoice === 'string' ? secondaryVoice : undefined,
-          secondaryStyle:
-            typeof secondaryStyle === 'string' ? secondaryStyle.slice(0, 300) : undefined,
-          useVoiceDesignModel: Boolean(useVoiceDesignModel),
-        },
-        user.id,
-      );
+      let ttsResult: { audioBase64: string; durationSec: number; modelUsed: string; languageUsed?: string; fallbackNotice?: string };
+
+      if (chosenProvider === 'openai' && byokKey) {
+        ttsResult = {
+          ...(await generateSpeechWithOpenAi(byokKey, { text: cleanText, voice })),
+          languageUsed: cleanLanguage,
+        };
+      } else if (chosenProvider === 'elevenlabs' && byokKey) {
+        ttsResult = {
+          ...(await generateSpeechWithElevenLabs(byokKey, { text: cleanText })),
+          languageUsed: cleanLanguage,
+        };
+      } else {
+        ttsResult = await generateSpeechWithGemini(
+          {
+            mode: mode === 'dialogue' ? 'dialogue' : 'single',
+            text: cleanText,
+            voice,
+            language: cleanLanguage,
+            stylePrompt: typeof stylePrompt === 'string' ? stylePrompt.slice(0, 300) : '',
+            secondarySpeaker:
+              typeof secondarySpeaker === 'string' ? secondarySpeaker.slice(0, 40) : undefined,
+            secondaryVoice: typeof secondaryVoice === 'string' ? secondaryVoice : undefined,
+            secondaryStyle:
+              typeof secondaryStyle === 'string' ? secondaryStyle.slice(0, 300) : undefined,
+            useVoiceDesignModel: Boolean(useVoiceDesignModel),
+          },
+          user.id,
+        );
+      }
 
       if (isPreview) {
         res.json({
@@ -710,6 +772,8 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
           durationSec: ttsResult.durationSec,
           creditsBalance: debitedUser.creditsBalance,
           creditsUsed: creditCost,
+          provider: chosenProvider,
+          isByok,
           fallbackNotice: ttsResult.fallbackNotice,
         });
         return;
@@ -753,11 +817,16 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
       res.json({
         generation: saved,
         creditsBalance: debitedUser.creditsBalance,
+        creditsUsed: creditCost,
+        provider: chosenProvider,
+        isByok,
         fallbackNotice: ttsResult.fallbackNotice,
       });
     } catch (aiError: unknown) {
-      await refundCreditsAtomically(user.id, creditCost, 'Refund: speech generation failed');
-      console.error('Gemini TTS error:', aiError);
+      if (creditCost > 0) {
+        await refundCreditsAtomically(user.id, creditCost, 'Refund: speech generation failed');
+      }
+      console.error('Speech generation error:', aiError);
       const message =
         aiError instanceof Error ? aiError.message : 'Speech generation failed.';
       res.status(502).json({ error: message });
@@ -887,29 +956,60 @@ app.post('/api/audio/transcribe', requireAuth, async (req: AuthRequest, res) => 
         ? mimeType.toLowerCase()
         : 'audio/wav';
 
-    const creditCost = 4;
-    const debitedUser = await deductCreditsAtomically(
-      user.id,
-      creditCost,
-      'Gemini 3.5 Audio Transcription',
-    );
-    if (!debitedUser) {
-      res.status(402).json({
-        error: `Insufficient credits. Audio transcription requires ${creditCost} credits.`,
-      });
-      return;
+    const requestedProvider = typeof req.body?.provider === 'string' ? req.body.provider.toLowerCase() : '';
+    let chosenProvider = 'gemini';
+    let byokKey: string | null = null;
+
+    if (requestedProvider === 'openai') {
+      byokKey = await getProviderKey(user.id, 'openai');
+      if (!byokKey) {
+        res.status(400).json({ error: 'OpenAI API key not connected. Connect it in API Connections first.' });
+        return;
+      }
+      chosenProvider = 'openai';
+    } else {
+      const geminiByok = (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
+      if (geminiByok) {
+        byokKey = geminiByok;
+      }
+    }
+
+    const isByok = Boolean(byokKey);
+    const creditCost = isByok ? 0 : 4;
+    let debitedUser = user;
+
+    if (creditCost > 0) {
+      const debited = await deductCreditsAtomically(
+        user.id,
+        creditCost,
+        'Gemini 3.5 Audio Transcription',
+      );
+      if (!debited) {
+        res.status(402).json({
+          error: `Insufficient credits. Audio transcription requires ${creditCost} credits.`,
+        });
+        return;
+      }
+      debitedUser = debited;
     }
 
     try {
-      const result = await transcribeAudioWithGemini(
-        {
-          audioBase64,
-          mimeType: safeMime,
-          includeTimestamps: Boolean(includeTimestamps),
-          languageHint: typeof languageHint === 'string' ? languageHint.slice(0, 80) : '',
-        },
-        user.id,
-      );
+      let transcriptText = '';
+      if (chosenProvider === 'openai' && byokKey) {
+        const result = await transcribeAudioWithOpenAi(byokKey, audioBase64, safeMime);
+        transcriptText = result.transcript;
+      } else {
+        const result = await transcribeAudioWithGemini(
+          {
+            audioBase64,
+            mimeType: safeMime,
+            includeTimestamps: Boolean(includeTimestamps),
+            languageHint: typeof languageHint === 'string' ? languageHint.slice(0, 80) : '',
+          },
+          user.id,
+        );
+        transcriptText = result.transcript;
+      }
 
       void recordConversionEvent({
         userId: user.id,
@@ -918,15 +1018,20 @@ app.post('/api/audio/transcribe', requireAuth, async (req: AuthRequest, res) => 
         language: typeof languageHint === 'string' && languageHint ? languageHint : 'en-IN',
         creditsUsed: creditCost,
         sourcePath: extractRefererPath(req),
+        metadata: { provider: chosenProvider, isByok },
       });
 
       res.json({
-        transcript: result.transcript,
+        transcript: transcriptText,
         creditsUsed: creditCost,
         creditsBalance: debitedUser.creditsBalance,
+        provider: chosenProvider,
+        isByok,
       });
     } catch (aiError: unknown) {
-      await refundCreditsAtomically(user.id, creditCost, 'Refund: audio transcription failed');
+      if (creditCost > 0) {
+        await refundCreditsAtomically(user.id, creditCost, 'Refund: audio transcription failed');
+      }
       console.error('Transcription error:', aiError);
       const message =
         aiError instanceof Error ? aiError.message : 'Audio transcription failed.';

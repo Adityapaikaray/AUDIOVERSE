@@ -144,7 +144,14 @@ export function DashboardView({
   const recentGens = data?.recentGenerations ?? [];
   const recentProjects = data?.recentProjects ?? [];
   const favoriteIds = data?.favoriteVoiceIds ?? [];
-  const [connectedProviders, setConnectedProviders] = useState<Array<{ provider: string; connectionStatus: string }>>([]);
+  const [connectedProviders, setConnectedProviders] = useState<
+    Array<{
+      provider: string;
+      connectionStatus: string;
+      maskedKey?: string;
+      lastValidatedAt?: string | null;
+    }>
+  >([]);
   const [connectionLoading, setConnectionLoading] = useState(false);
   const [connectionLoadFailed, setConnectionLoadFailed] = useState(false);
   useEffect(() => {
@@ -279,9 +286,41 @@ export function DashboardView({
           <div className="lg:col-span-6 p-5 sm:p-8 lg:p-12 flex flex-col justify-between gap-6 sm:gap-8">
             <div className="space-y-4 sm:space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8175C9]">
-                  AUDIOVERSE AI · Your Sound. Your Imagination.
-                </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8175C9]">
+                    AUDIOVERSE AI · Your Sound. Your Imagination.
+                  </p>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-medium border ${
+                      connectionLoading
+                        ? 'bg-[#FAFAFC] text-[#777783] border-[#ECECF1]'
+                        : connectionLoadFailed || connectedProviders.some((c) => c.connectionStatus === 'attention')
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : connectedProviders.length > 0
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-[#F6F5F9] text-[#777783] border-[#ECECF1]'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        connectionLoading
+                          ? 'bg-[#777783]'
+                          : connectionLoadFailed || connectedProviders.some((c) => c.connectionStatus === 'attention')
+                          ? 'bg-amber-500'
+                          : connectedProviders.length > 0
+                          ? 'bg-emerald-500'
+                          : 'bg-[#A09FB1]'
+                      }`}
+                    />
+                    {connectionLoading
+                      ? 'Checking'
+                      : connectionLoadFailed || connectedProviders.some((c) => c.connectionStatus === 'attention')
+                      ? 'Connection needs attention'
+                      : connectedProviders.length > 0
+                      ? 'API connected'
+                      : 'No API connected'}
+                  </span>
+                </div>
                 <AnimatedStudioWave bars={14} compact />
               </div>
 
@@ -351,13 +390,151 @@ export function DashboardView({
         </div>
       </section>
 
-      <section className="rounded-2xl border border-[#E7E3F3] bg-white p-5 shadow-sm sm:p-6">
+      {/* Prominent Connect API Banner */}
+      <section className="rounded-2xl border border-[#E7E3F3] bg-white p-5 shadow-sm sm:p-6 luxury-shadow">
         <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
           <div className="flex items-start gap-4">
-            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#F0EDFA] text-[#8075C3]"><KeyRound size={22} strokeWidth={1.6}/></div>
-            <div><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-[#252432]">Connect Your AI APIs</h2><span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${connectionLoading ? 'bg-[#FAFAFC] text-[#777783]' : connectionLoadFailed || connectedProviders.some(c => c.connectionStatus === 'attention') ? 'bg-amber-50 text-amber-800' : connectedProviders.length ? 'bg-emerald-50 text-emerald-700' : 'bg-[#F6F5F9] text-[#777783]'}`}>{connectionLoading ? 'Checking' : connectionLoadFailed || connectedProviders.some(c => c.connectionStatus === 'attention') ? 'Connection needs attention' : connectedProviders.length ? 'API connected' : 'No API connected'}</span></div><p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#777783]">Bring your own AI API keys and connect your favourite AI providers to power your audio creations.</p><div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-[#777783]">{[['openai','OpenAI'],['gemini','Gemini'],['elevenlabs','ElevenLabs']].map(([id,name])=>{ const connected = connectedProviders.find(c => c.provider === id); return <span key={id} className="inline-flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${connected?.connectionStatus === 'attention' ? 'bg-amber-500' : connected ? 'bg-emerald-500' : 'bg-[#D5D3DC]'}`}/>{name}: {connected?.connectionStatus === 'attention' ? 'Needs attention' : connected ? 'Connected' : 'Not connected'}</span>; })}</div></div>
+            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#F0EDFA] text-[#8075C3]">
+              <KeyRound size={22} strokeWidth={1.6} />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold text-[#252432]">Connect Your AI APIs</h2>
+                <span
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                    connectionLoading
+                      ? 'bg-[#FAFAFC] text-[#777783]'
+                      : connectionLoadFailed || connectedProviders.some((c) => c.connectionStatus === 'attention')
+                      ? 'bg-amber-50 text-amber-800'
+                      : connectedProviders.length > 0
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-[#F6F5F9] text-[#777783]'
+                  }`}
+                >
+                  {connectionLoading
+                    ? 'Checking'
+                    : connectionLoadFailed || connectedProviders.some((c) => c.connectionStatus === 'attention')
+                    ? 'Connection needs attention'
+                    : connectedProviders.length > 0
+                    ? 'API connected'
+                    : 'No API connected'}
+                </span>
+              </div>
+              <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#777783]">
+                Bring your own AI API keys and connect your favourite AI providers to power your audio creations.
+              </p>
+            </div>
           </div>
-          <button type="button" onClick={() => onNavigate('settings')} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#8075C3] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#6E62B6]"><span>Manage API Connections</span><ArrowRight size={16}/></button>
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#8075C3] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#6E62B6]"
+          >
+            <span>Manage API Connections</span>
+            <ArrowRight size={16} />
+          </button>
+        </div>
+      </section>
+
+      {/* Connected AI Providers Summary Grid */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#8175C9]">
+              Provider Integrations
+            </p>
+            <h2 className="text-xl sm:text-2xl font-semibold text-[#252432] tracking-[-0.02em] mt-0.5">
+              Connected AI Providers
+            </h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#777783]">
+            <span className="rounded-lg bg-white border border-[#ECECF1] px-2.5 py-1 font-mono-tabular">
+              {connectedProviders.length} / 3 Connected
+            </span>
+            <span className="rounded-lg bg-white border border-[#ECECF1] px-2.5 py-1">
+              Preferred: {connectedProviders.find((c) => c.provider === 'gemini') ? 'Google Gemini' : connectedProviders.find((c) => c.provider === 'openai') ? 'OpenAI' : 'AUDIOVERSE Managed AI'}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[
+            {
+              id: 'openai',
+              name: 'OpenAI',
+              mark: 'AI',
+              capabilities: 'Speech Synthesis (TTS) & Whisper Transcription',
+              description: 'Connect personal OpenAI API key for TTS-1 and Whisper-1 models.',
+            },
+            {
+              id: 'gemini',
+              name: 'Google Gemini',
+              mark: 'G',
+              capabilities: 'Multilingual Indian Speech, Audio & Sound Design',
+              description: 'Connect Gemini 3.8 TTS and Gemini 4 Hydrogen synthesis quota.',
+            },
+            {
+              id: 'elevenlabs',
+              name: 'ElevenLabs',
+              mark: '11',
+              capabilities: 'Voice Design Personas & Multilingual Audio Synthesis',
+              description: 'Connect ElevenLabs multilingual v2 and custom studio voices.',
+            },
+          ].map((providerMeta) => {
+            const conn = connectedProviders.find((c) => c.provider === providerMeta.id);
+            const isAttention = conn?.connectionStatus === 'attention';
+            return (
+              <button
+                key={providerMeta.id}
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="text-left rounded-2xl bg-white border border-[#ECECF1] hover:border-[#8175C9]/60 p-5 transition-all duration-200 luxury-shadow flex flex-col justify-between group"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F0EDFA] text-xs font-bold text-[#8075C3] group-hover:scale-105 transition-transform">
+                        {providerMeta.mark}
+                      </span>
+                      <div>
+                        <h3 className="font-semibold text-sm text-[#252432]">{providerMeta.name}</h3>
+                        <p className="text-[11px] text-[#777783] mt-0.5">{providerMeta.capabilities}</p>
+                      </div>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                        isAttention
+                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                          : conn
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-[#F6F5F9] text-[#777783] border border-[#ECECF1]'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isAttention ? 'bg-amber-500' : conn ? 'bg-emerald-500' : 'bg-[#A09FB1]'
+                        }`}
+                      />
+                      {isAttention ? 'Needs attention' : conn ? 'Connected' : 'Not Connected'}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-[#777783] mt-3 leading-relaxed">
+                    {providerMeta.description}
+                  </p>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-[#ECECF1] flex items-center justify-between text-xs text-[#8075C3] font-medium">
+                  <span>{conn ? 'Manage Connection →' : 'Connect API Key →'}</span>
+                  {conn?.lastValidatedAt && (
+                    <span className="text-[10px] text-[#777783] font-mono-tabular">
+                      Verified
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 

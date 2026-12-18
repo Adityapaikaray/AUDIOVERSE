@@ -1,14 +1,23 @@
 import { GoogleGenAI } from '@google/genai';
 import { LANGUAGES, type SfxCategory, type SfxSynthesisRecipe } from '../types/studio.ts';
 import { getDecryptedApiKeyForUser } from '../db/ai-connections.ts';
+import { getProviderKey } from '../db/provider-connections.ts';
 
-async function getClientForUser(userId?: number): Promise<{ ai: GoogleGenAI; audioAi: GoogleGenAI }> {
+async function getClientForUser(userId?: number): Promise<{ ai: GoogleGenAI; audioAi: GoogleGenAI; isByok: boolean }> {
   let apiKey = process.env.GEMINI_API_KEY;
+  let isByok = false;
   if (userId) {
     try {
-      const userKey = await getDecryptedApiKeyForUser(userId);
-      if (userKey) {
-        apiKey = userKey;
+      const providerKey = await getProviderKey(userId, 'gemini');
+      if (providerKey) {
+        apiKey = providerKey;
+        isByok = true;
+      } else {
+        const userKey = await getDecryptedApiKeyForUser(userId);
+        if (userKey) {
+          apiKey = userKey;
+          isByok = true;
+        }
       }
     } catch (e) {
       console.error('Failed to load user BYOK key:', e);
@@ -30,7 +39,7 @@ async function getClientForUser(userId?: number): Promise<{ ai: GoogleGenAI; aud
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
 
-  return { ai, audioAi };
+  return { ai, audioAi, isByok };
 }
 
 export interface TtsGenerationInput {
@@ -486,4 +495,105 @@ export async function generateCreativeScriptWithGemini(
     throw new Error('Creative script assistant returned an empty response.');
   }
   return JSON.parse(raw) as { title: string; script: string; deliveryNotes: string };
+}
+
+export async function generateSpeechWithOpenAi(
+  apiKey: string,
+  input: { text: string; voice?: string },
+): Promise<{ audioBase64: string; durationSec: number; modelUsed: string }> {
+  const allowedVoices = new Set(['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer']);
+  const chosenVoice = allowedVoices.has(input.voice?.toLowerCase() || '')
+    ? input.voice!.toLowerCase()
+    : 'alloy';
+
+  const response = await fetch('https://api.openai.com/v1/audio/speech', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: 'tts-1',
+      input: input.text,
+      voice: chosenVoice,
+      response_format: 'wav',
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => '');
+    throw new Error(`OpenAI speech generation failed (${response.status}): ${errorText}`);
+  }
+
+  const arrayBuffer = await response.arrayBuffer();
+  const base64 = Buffer.from(arrayBuffer).toString('base64');
+  return {
+    audioBase64: base64,
+    durationSec: estimateWavDurationSeconds(base64) || Math.max(1, Math.round(input.text.length / 15)),
+    modelUsed: 'openai/tts-1',
+  };
+}
+
+export async function generateSpeechWithElevenLabs(
+  apiKey: string,
+  input: { text: string; voiceId?: string },
+): Promise<{ audioBase64: string; durationSec: number; modelUsed: string }> {
+  const voiceId = input.voiceId || '21m00Tcm4TlvDq8ikWAM'; // Rachel default
+  const response = await fetch(
+    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
+    {
+      method: 'POST',
+      headers: {
+        'xi-api-key': apiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        text: input.text,
+        model_id: 'eleven_multilingual_v2',
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => '');
+    throw new Error(`ElevenLabs speech generation failed (${response.status}): ${errorText}`);
+  }
+
+  const arrayBuffer = await response.arrayBuffer();
+  const base64 = Buffer.from(arrayBuffer).toString('base64');
+  return {
+    audioBase64: base64,
+    durationSec: Math.max(1, Math.round(input.text.length / 15)),
+    modelUsed: 'elevenlabs/multilingual_v2',
+  };
+}
+
+export async function transcribeAudioWithOpenAi(
+  apiKey: string,
+  audioBase64: string,
+  mimeType = 'audio/wav',
+): Promise<{ transcript: string }> {
+  const cleanBase64 = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
+  const audioBuffer = Buffer.from(cleanBase64, 'base64');
+  const ext = mimeType.includes('mp3') || mimeType.includes('mpeg') ? 'mp3' : 'wav';
+
+  const formData = new FormData();
+  formData.append('file', new Blob([audioBuffer], { type: mimeType }), `audio.${ext}`);
+  formData.append('model', 'whisper-1');
+
+  const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => '');
+    throw new Error(`OpenAI transcription failed (${response.status}): ${errorText}`);
+  }
+
+  const data = (await response.json()) as { text?: string };
+  return { transcript: data.text || '' };
 }

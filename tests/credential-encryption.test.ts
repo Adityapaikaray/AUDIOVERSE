@@ -57,3 +57,32 @@ test('encrypts credentials with an authenticated envelope and binds ciphertext t
     (error: unknown) => error instanceof CredentialStorageError && error.code === 'CREDENTIAL_CIPHERTEXT_INVALID',
   );
 });
+
+test('handles KMS 403 permission denied and 404 key not found gracefully', async () => {
+  process.env.GOOGLE_CLOUD_PROJECT = 'absolute-age-dn96h';
+  process.env.KMS_LOCATION = 'asia-southeast1';
+  process.env.KMS_KEY_RING = 'audioverse';
+  process.env.KMS_KEY_NAME = 'user-provider-credentials';
+
+  const appInternals = adminApp as unknown as {
+    INTERNAL: { getToken: () => Promise<{ accessToken: string }> };
+  };
+  mock.method(appInternals.INTERNAL, 'getToken', async () => ({ accessToken: 'test-access-token' }));
+
+  // Simulate 403
+  mock.method(globalThis, 'fetch', async () => new Response('Permission denied', { status: 403 }));
+  await assert.rejects(
+    encryptSecret('test-key', 'provider-credential:1:openai'),
+    (error: unknown) => error instanceof CredentialStorageError && error.code === 'KMS_PERMISSION_DENIED',
+  );
+
+  // Simulate 404
+  mock.restoreAll();
+  mock.method(appInternals.INTERNAL, 'getToken', async () => ({ accessToken: 'test-access-token' }));
+  mock.method(globalThis, 'fetch', async () => new Response('Key not found', { status: 404 }));
+  await assert.rejects(
+    encryptSecret('test-key', 'provider-credential:1:openai'),
+    (error: unknown) => error instanceof CredentialStorageError && error.code === 'KMS_KEY_NOT_FOUND',
+  );
+});
+
