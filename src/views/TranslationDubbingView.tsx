@@ -196,7 +196,7 @@ export function TranslationDubbingView({
           language: targetLanguage,
           stylePrompt: tone,
           projectId: projectId ? Number(projectId) : null,
-          analyticsCategory: isDubbing ? 'AI Dubbing' : 'Audio Translation',
+          provider: selectedProvider || undefined,
         }),
       });
       const json = await res.json();

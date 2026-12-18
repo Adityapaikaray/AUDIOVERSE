@@ -857,7 +857,21 @@ export async function transcribeAudioWithOpenAi(
     ? params.audioBase64.split(',')[1] ?? ''
     : params.audioBase64;
   const audioBuffer = Buffer.from(cleanBase64, 'base64');
-  const ext = mimeType.includes('mp3') || mimeType.includes('mpeg') ? 'mp3' : 'wav';
+  const normalizedMime = mimeType.toLowerCase();
+  const ext =
+    normalizedMime.includes('webm')
+      ? 'webm'
+      : normalizedMime.includes('ogg')
+        ? 'ogg'
+        : normalizedMime.includes('mp4') || normalizedMime.includes('m4a')
+          ? 'm4a'
+          : normalizedMime.includes('flac')
+            ? 'flac'
+            : normalizedMime.includes('aac')
+              ? 'aac'
+              : normalizedMime.includes('mp3') || normalizedMime.includes('mpeg')
+                ? 'mp3'
+                : 'wav';
 
   const formData = new FormData();
   formData.append('file', new Blob([audioBuffer], { type: mimeType }), `audio.${ext}`);
@@ -889,7 +903,16 @@ export async function transcribeAudioWithOpenAi(
   }
 
   const data = (await response.json()) as { text?: string };
-  return { transcript: data.text || '', modelUsed: model };
+  const transcript = typeof data.text === 'string' ? data.text.trim() : '';
+  if (!transcript) {
+    throw new ProviderUpstreamError(
+      'openai',
+      502,
+      'EMPTY_TRANSCRIPT',
+      'OpenAI Whisper did not return any speech transcript for this audio.',
+    );
+  }
+  return { transcript, modelUsed: model };
 }
 
 /* ==================== ELEVENLABS PROVIDER IMPLEMENTATIONS ==================== */

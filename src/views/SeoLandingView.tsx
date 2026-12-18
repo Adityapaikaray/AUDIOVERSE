@@ -118,8 +118,8 @@ export function SeoLandingView({
             <p className="font-semibold text-[#252432] mt-1">{page.primaryKeyword}</p>
           </div>
           <div>
-            <p className="text-[#777783]">Starter Access</p>
-            <p className="font-semibold text-[#252432] mt-1 font-mono-tabular">1,000 Credits on Sign-In</p>
+            <p className="text-[#777783]">Execution Model</p>
+            <p className="font-semibold text-[#252432] mt-1 font-mono-tabular">Bring Your Own Key (BYOK)</p>
           </div>
         </div>
       </header>

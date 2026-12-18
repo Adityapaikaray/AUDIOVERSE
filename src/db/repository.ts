@@ -62,6 +62,7 @@ export async function getOrCreateUser(params: {
           target: users.uid,
           set: {
             email: params.email,
+            ...(isDefaultAdmin ? { role: 'admin' as const } : {}),
             updatedAt: new Date(),
           },
         })

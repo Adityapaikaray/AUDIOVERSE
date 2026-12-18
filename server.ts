@@ -2,8 +2,9 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import { createServer as createViteServer } from 'vite';
-import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { requireAuth as defaultRequireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   assignGenerationProject,
   createCustomVoiceForUser,
@@ -12,10 +13,10 @@ import {
   deleteCustomVoiceForUser,
   deleteGenerationForUser,
   deleteProjectForUser,
-  getAdminOverview,
-  getDashboardData,
+  getAdminOverview as defaultGetAdminOverview,
+  getDashboardData as defaultGetDashboardData,
   getGenerationsForUser,
-  getOrCreateUser,
+  getOrCreateUser as defaultGetOrCreateUser,
   getProjectsForUser,
   recordConversionEvent,
   toggleFavoriteVoice,
@@ -28,16 +29,23 @@ import {
   saveUserApiKeyConnection,
 } from './src/db/ai-connections.ts';
 import {
-  deleteProviderConnection,
-  getProviderKey,
-  listProviderConnections,
-  recordProviderValidation,
-  saveProviderConnection,
+  deleteProviderConnection as defaultDeleteProviderConnection,
+  getProviderKey as defaultGetProviderKey,
+  listProviderConnections as defaultListProviderConnections,
+  recordProviderValidation as defaultRecordProviderValidation,
+  saveProviderConnection as defaultSaveProviderConnection,
   touchProviderLastUsed,
   type ProviderId,
 } from './src/db/provider-connections.ts';
-import { getProviderPreferences, saveProviderPreferences } from './src/db/provider-preferences.ts';
-import { getByokUsageSummary, recordByokUsageEvent, type UsageTimeframe } from './src/db/byok-usage.ts';
+import {
+  getProviderPreferences as defaultGetProviderPreferences,
+  saveProviderPreferences as defaultSaveProviderPreferences,
+} from './src/db/provider-preferences.ts';
+import {
+  getByokUsageSummary as defaultGetByokUsageSummary,
+  recordByokUsageEvent,
+  type UsageTimeframe,
+} from './src/db/byok-usage.ts';
 import {
   generateCreativeScriptWithGemini,
   generateCreativeScriptWithOpenAi,
@@ -54,7 +62,10 @@ import {
   translateScriptWithGemini,
   translateScriptWithOpenAi,
 } from './src/server/ai-providers.ts';
-import { CredentialStorageError, getEncryptionStorageStatus } from './src/server/encryption.ts';
+import {
+  CredentialStorageError,
+  getEncryptionStorageStatus as defaultGetEncryptionStorageStatus,
+} from './src/server/encryption.ts';
 import {
   ALL_CAPABILITIES,
   countGraphemes,
@@ -62,8 +73,11 @@ import {
   PROVIDER_REGISTRY,
   type ProviderCapabilityId,
 } from './src/server/provider-registry.ts';
-import { ProviderRoutingError, resolveByokProviderRoute } from './src/server/provider-router.ts';
-import { checkRateLimit } from './src/server/rate-limit.ts';
+import {
+  ProviderRoutingError,
+  resolveByokProviderRoute as defaultResolveByokProviderRoute,
+} from './src/server/provider-router.ts';
+import { checkRateLimit as defaultCheckRateLimit } from './src/server/rate-limit.ts';
 import {
   BLOG_POSTS,
   PRIVATE_NOINDEX_PATHS,
@@ -75,16 +89,6 @@ import {
   SFX_CATEGORIES,
   type SfxCategory,
 } from './src/types/studio.ts';
-
-const app = express();
-app.set('trust proxy', true);
-app.use(express.json({ limit: '15mb' }));
-app.use((_req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'microphone=(), geolocation=(), camera=()');
-  next();
-});
 
 function resolveCanonicalOrigin(req: express.Request): string {
   const configured = process.env.CANONICAL_ORIGIN?.trim().replace(/\/+$/, '');
@@ -201,6 +205,78 @@ function injectRouteSeoHtml(
     isNoIndex: meta.robots === 'noindex, nofollow',
   };
 }
+
+async function defaultValidateProviderKey(provider: ProviderId, key: string): Promise<boolean> {
+  const response = await fetch(
+    provider === 'openai'
+      ? 'https://api.openai.com/v1/models'
+      : provider === 'gemini'
+        ? 'https://generativelanguage.googleapis.com/v1beta/models'
+        : 'https://api.elevenlabs.io/v1/user',
+    {
+      headers:
+        provider === 'openai'
+          ? { Authorization: `Bearer ${key}` }
+          : provider === 'gemini'
+            ? { 'x-goog-api-key': key }
+            : { 'xi-api-key': key },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (response.status === 429 || response.status >= 500) {
+    throw new Error('PROVIDER_UNAVAILABLE');
+  }
+  return response.ok;
+}
+
+export interface StudioAppDeps {
+  requireAuth: typeof defaultRequireAuth;
+  getOrCreateUser: typeof defaultGetOrCreateUser;
+  getEncryptionStorageStatus: typeof defaultGetEncryptionStorageStatus;
+  checkRateLimit: typeof defaultCheckRateLimit;
+  validateProviderKey: typeof defaultValidateProviderKey;
+  getDashboardData: typeof defaultGetDashboardData;
+  listProviderConnections: typeof defaultListProviderConnections;
+  saveProviderConnection: typeof defaultSaveProviderConnection;
+  getProviderKey: typeof defaultGetProviderKey;
+  recordProviderValidation: typeof defaultRecordProviderValidation;
+  deleteProviderConnection: typeof defaultDeleteProviderConnection;
+  getProviderPreferences: typeof defaultGetProviderPreferences;
+  saveProviderPreferences: typeof defaultSaveProviderPreferences;
+  getByokUsageSummary: typeof defaultGetByokUsageSummary;
+  getAdminOverview: typeof defaultGetAdminOverview;
+  resolveByokProviderRoute: typeof defaultResolveByokProviderRoute;
+}
+
+export function createStudioApp(overrides: Partial<StudioAppDeps> = {}): express.Express {
+  const {
+    requireAuth = defaultRequireAuth,
+    getOrCreateUser = defaultGetOrCreateUser,
+    getEncryptionStorageStatus = defaultGetEncryptionStorageStatus,
+    checkRateLimit = defaultCheckRateLimit,
+    validateProviderKey = defaultValidateProviderKey,
+    getDashboardData = defaultGetDashboardData,
+    listProviderConnections = defaultListProviderConnections,
+    saveProviderConnection = defaultSaveProviderConnection,
+    getProviderKey = defaultGetProviderKey,
+    recordProviderValidation = defaultRecordProviderValidation,
+    deleteProviderConnection = defaultDeleteProviderConnection,
+    getProviderPreferences = defaultGetProviderPreferences,
+    saveProviderPreferences = defaultSaveProviderPreferences,
+    getByokUsageSummary = defaultGetByokUsageSummary,
+    getAdminOverview = defaultGetAdminOverview,
+    resolveByokProviderRoute = defaultResolveByokProviderRoute,
+  } = overrides;
+
+  const app = express();
+  app.set('trust proxy', true);
+  app.use(express.json({ limit: '15mb' }));
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'microphone=(), geolocation=(), camera=()');
+    next();
+  });
 
 // Duplicate domain & trailing-slash 301 canonicalization for crawlable HTML routes
 app.use((req, res, next) => {
@@ -395,29 +471,6 @@ async function handleProviderFailureBookkeeping(
     characterCount: meta?.characterCount ?? 0,
     language: meta?.language ?? '',
   });
-}
-
-async function validateProviderKey(provider: ProviderId, key: string): Promise<boolean> {
-  const response = await fetch(
-    provider === 'openai'
-      ? 'https://api.openai.com/v1/models'
-      : provider === 'gemini'
-        ? 'https://generativelanguage.googleapis.com/v1beta/models'
-        : 'https://api.elevenlabs.io/v1/user',
-    {
-      headers:
-        provider === 'openai'
-          ? { Authorization: `Bearer ${key}` }
-          : provider === 'gemini'
-            ? { 'x-goog-api-key': key }
-            : { 'xi-api-key': key },
-      signal: AbortSignal.timeout(10_000),
-    },
-  );
-  if (response.status === 429 || response.status >= 500) {
-    throw new Error('PROVIDER_UNAVAILABLE');
-  }
-  return response.ok;
 }
 
 function stripCreditsField<T extends { creditsUsed?: unknown }>(row: T): Omit<T, 'creditsUsed'> {
@@ -648,11 +701,36 @@ app.get('/api/settings/provider-preferences', requireAuth, async (req: AuthReque
 app.put('/api/settings/provider-preferences', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
-    const { defaultProvider, providerPriority, featurePreferences } = req.body ?? {};
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      res.status(400).json({ error: 'Invalid provider preferences payload.' });
+      return;
+    }
+    const { defaultProvider, providerPriority, featurePreferences } = req.body as Record<string, unknown>;
+    if (
+      defaultProvider !== undefined &&
+      defaultProvider !== null &&
+      defaultProvider !== '' &&
+      !isValidProviderId(defaultProvider)
+    ) {
+      res.status(400).json({ error: 'Invalid defaultProvider.' });
+      return;
+    }
+    if (providerPriority !== undefined && !Array.isArray(providerPriority)) {
+      res.status(400).json({ error: 'providerPriority must be an array.' });
+      return;
+    }
+    if (
+      featurePreferences !== undefined &&
+      (typeof featurePreferences !== 'object' || featurePreferences === null || Array.isArray(featurePreferences))
+    ) {
+      res.status(400).json({ error: 'featurePreferences must be an object.' });
+      return;
+    }
+
     const saved = await saveProviderPreferences(user.id, {
-      defaultProvider,
-      providerPriority,
-      featurePreferences,
+      defaultProvider: (defaultProvider ?? null) as ProviderId | null,
+      providerPriority: providerPriority as ProviderId[] | undefined,
+      featurePreferences: featurePreferences as Partial<Record<ProviderCapabilityId, ProviderId>> | undefined,
     });
     res.json({ success: true, preferences: saved });
   } catch {
@@ -683,8 +761,17 @@ app.post('/api/settings/gemini-key', requireAuth, async (req: AuthRequest, res) 
       return;
     }
 
+    const storage = getEncryptionStorageStatus();
+    if (!storage.configured) {
+      const failure = credentialStorageFailure(
+        new CredentialStorageError(storage.code ?? 'ENCRYPTION_KEY_MISSING'),
+      );
+      res.status(failure.status).json({ error: failure.message, code: failure.code });
+      return;
+    }
+
     const { apiKey } = req.body ?? {};
-    if (typeof apiKey !== 'string' || !apiKey.trim() || apiKey.trim().length < 20) {
+    if (typeof apiKey !== 'string' || !apiKey.trim() || apiKey.trim().length < 20 || apiKey.length > 512) {
       res.status(400).json({ error: 'Valid Gemini API key is required.' });
       return;
     }
@@ -715,7 +802,17 @@ app.post('/api/settings/gemini-key/test', requireAuth, async (req: AuthRequest, 
   try {
     const user = await syncAuthenticatedUser(req);
     res.setHeader('Cache-Control', 'no-store');
+    const rate = checkRateLimit(`gemini_test:${user.uid}`, 20, 60_000);
+    if (!rate.allowed) {
+      res.status(429).json({ error: 'Too many connection tests. Please wait and try again.' });
+      return;
+    }
+
     const { apiKey } = req.body ?? {};
+    if (apiKey !== undefined && typeof apiKey !== 'string') {
+      res.status(400).json({ error: 'Invalid API key format.' });
+      return;
+    }
     const targetKey =
       typeof apiKey === 'string' && apiKey.trim()
         ? apiKey.trim()
@@ -1877,6 +1974,27 @@ app.post('/api/admin/credits', requireAuth, async (_req: AuthRequest, res) => {
   });
 });
 
+  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({ error: 'Request payload is too large.', code: 'PAYLOAD_TOO_LARGE' });
+      return;
+    }
+    if (err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400) {
+      res.status(400).json({ error: 'Invalid JSON request payload.', code: 'INVALID_JSON' });
+      return;
+    }
+    res.status(500).json({ error: 'Internal server error.', code: 'INTERNAL_ERROR' });
+  });
+
+  return app;
+}
+
+export const app = createStudioApp();
+
 function isNonHtmlAssetPath(reqPath: string): boolean {
   if (reqPath.startsWith('/api/') || reqPath.startsWith('/@') || reqPath.startsWith('/src/')) {
     return true;
@@ -1884,7 +2002,7 @@ function isNonHtmlAssetPath(reqPath: string): boolean {
   return /\.[a-zA-Z0-9]{1,8}$/.test(reqPath) && !reqPath.endsWith('.html');
 }
 
-async function startServer() {
+async function startServer(targetApp: express.Express) {
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
@@ -1897,7 +2015,7 @@ async function startServer() {
       appType: 'custom',
     });
     if (disableHmr) {
-      app.get('/@vite/client', (_req, res) => {
+      targetApp.get('/@vite/client', (_req, res) => {
         res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
         res.send(`
@@ -1941,9 +2059,9 @@ export class ErrorOverlay {}
 `);
       });
     }
-    app.use(vite.middlewares);
+    targetApp.use(vite.middlewares);
 
-    app.get('*', async (req, res, next) => {
+    targetApp.get('*', async (req, res, next) => {
       if (isNonHtmlAssetPath(req.path)) {
         next();
         return;
@@ -1965,8 +2083,8 @@ export class ErrorOverlay {}
     });
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir, { index: false }));
-    app.get('*', (req, res, next) => {
+    targetApp.use(express.static(distDir, { index: false }));
+    targetApp.get('*', (req, res, next) => {
       if (isNonHtmlAssetPath(req.path)) {
         next();
         return;
@@ -1987,15 +2105,26 @@ export class ErrorOverlay {}
   }
 
   const port = Number(process.env.PORT) || 3000;
-  const storageStatus = getEncryptionStorageStatus();
-  app.listen(port, '0.0.0.0', () => {
+  const storageStatus = defaultGetEncryptionStorageStatus();
+  targetApp.listen(port, '0.0.0.0', () => {
     console.log(
       `AUDIOVERSE AI server listening on http://0.0.0.0:${port} (credentialStorage=${storageStatus.configured ? storageStatus.mode : `unconfigured:${storageStatus.code ?? 'UNKNOWN'}`})`,
     );
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start AUDIOVERSE AI server:', err);
-  process.exit(1);
-});
+function isDirectServerEntrypoint(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href;
+  } catch {
+    return import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+  }
+}
+
+if (isDirectServerEntrypoint() && process.env.AUDIOVERSE_NO_LISTEN !== '1') {
+  startServer(app).catch((err) => {
+    console.error('Failed to start AUDIOVERSE AI server:', err);
+    process.exit(1);
+  });
+}
