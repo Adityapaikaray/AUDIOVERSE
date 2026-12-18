@@ -452,7 +452,7 @@ export function DashboardView({
               {connectedProviders.length} / 3 Connected
             </span>
             <span className="rounded-lg bg-white border border-[#ECECF1] px-2.5 py-1">
-              Preferred: {connectedProviders.find((c) => c.provider === 'gemini') ? 'Google Gemini' : connectedProviders.find((c) => c.provider === 'openai') ? 'OpenAI' : 'AUDIOVERSE Managed AI'}
+              Preferred: {connectedProviders.find((c) => c.provider === 'gemini') ? 'Google Gemini' : connectedProviders.find((c) => c.provider === 'openai') ? 'OpenAI' : connectedProviders.find((c) => c.provider === 'elevenlabs') ? 'ElevenLabs (speech only)' : 'AUDIOVERSE Managed AI'}
             </span>
           </div>
         </div>

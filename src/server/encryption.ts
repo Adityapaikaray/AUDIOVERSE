@@ -69,8 +69,7 @@ async function kmsRequest<T>(resource: string, method: 'GET' | 'POST', body?: un
         accessToken = (await appInternals.INTERNAL.getToken()).accessToken;
       }
     }
-  } catch (authError) {
-    console.error('KMS identity token resolution error:', authError);
+  } catch {
     throw new CredentialStorageError('KMS_IDENTITY_UNAVAILABLE');
   }
   if (!accessToken) throw new CredentialStorageError('KMS_IDENTITY_UNAVAILABLE');
@@ -87,24 +86,17 @@ async function kmsRequest<T>(resource: string, method: 'GET' | 'POST', body?: un
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(12_000),
     });
-  } catch (fetchError) {
-    console.error('KMS network fetch error:', fetchError);
+  } catch {
     throw new CredentialStorageError('KMS_UNAVAILABLE');
   }
 
   if (response.status === 403) {
-    const errorBody = await response.text().catch(() => '');
-    console.error('KMS 403 Forbidden details (check IAM roles/cloudkms.cryptoKeyEncrypterDecrypter):', errorBody);
     throw new CredentialStorageError('KMS_PERMISSION_DENIED');
   }
   if (response.status === 404) {
-    const errorBody = await response.text().catch(() => '');
-    console.error('KMS 404 Not Found details (check keyRing and cryptoKey exist):', errorBody);
     throw new CredentialStorageError('KMS_KEY_NOT_FOUND');
   }
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => '');
-    console.error(`KMS request failed with status ${response.status}:`, errorBody);
     throw new CredentialStorageError('KMS_UNAVAILABLE');
   }
   try {

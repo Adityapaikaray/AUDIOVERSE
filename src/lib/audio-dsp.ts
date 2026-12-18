@@ -102,11 +102,17 @@ export function audioBufferToWavBase64(buffer: AudioBuffer): string {
 
 export function downloadBase64Wav(base64Wav: string, filename: string): void {
   const bytes = base64ToUint8Array(base64Wav);
-  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/wav' });
+  const isMp3 = bytes.length >= 3 && (
+    (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+    (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
+  );
+  const extension = isMp3 ? 'mp3' : 'wav';
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: isMp3 ? 'audio/mpeg' : 'audio/wav' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename.endsWith('.wav') ? filename : `${filename}.wav`;
+  const baseName = filename.replace(/\.(?:wav|mp3)$/i, '');
+  a.download = `${baseName}.${extension}`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

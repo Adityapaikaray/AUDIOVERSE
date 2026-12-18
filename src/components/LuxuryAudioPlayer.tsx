@@ -175,7 +175,7 @@ export function LuxuryAudioPlayer({
           </p>
           <h2 className="text-base font-medium text-[#252432] mt-0.5 truncate">{title}</h2>
           <p className="text-xs text-[#777783] mt-0.5">
-            {subtitle || (audioBase64 ? `${total.toFixed(1)}s lossless WAV` : emptyMessage)}
+            {subtitle || (audioBase64 ? `${total.toFixed(1)}s audio` : emptyMessage)}
           </p>
         </div>
 

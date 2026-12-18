@@ -1,32 +1,29 @@
 import { GoogleGenAI } from '@google/genai';
 import { LANGUAGES, type SfxCategory, type SfxSynthesisRecipe } from '../types/studio.ts';
-import { getDecryptedApiKeyForUser } from '../db/ai-connections.ts';
-import { getProviderKey } from '../db/provider-connections.ts';
+import { getDecryptedApiKeyForUser, hasUserGeminiApiKeyConnection } from '../db/ai-connections.ts';
+import { getProviderKey, hasProviderConnection } from '../db/provider-connections.ts';
+import { resolveGeminiApiKey } from './credential-selection.ts';
+
+async function getUserGeminiApiKey(userId: number): Promise<string | null> {
+  const providerCenterKey = await getProviderKey(userId, 'gemini');
+  if (providerCenterKey) return providerCenterKey;
+  const legacyKey = await getDecryptedApiKeyForUser(userId);
+  if (legacyKey) return legacyKey;
+  if (await hasProviderConnection(userId, 'openai') || await hasProviderConnection(userId, 'elevenlabs')) {
+    throw new Error('A different provider key is connected. Select a supported provider or connect Gemini for this feature.');
+  }
+  return null;
+}
+
+export async function hasUserGeminiByokKey(userId: number): Promise<boolean> {
+  if (await hasProviderConnection(userId, 'gemini')) return true;
+  return hasUserGeminiApiKeyConnection(userId);
+}
 
 async function getClientForUser(userId?: number): Promise<{ ai: GoogleGenAI; audioAi: GoogleGenAI; isByok: boolean }> {
-  let apiKey = process.env.GEMINI_API_KEY;
-  let isByok = false;
-  if (userId) {
-    try {
-      const providerKey = await getProviderKey(userId, 'gemini');
-      if (providerKey) {
-        apiKey = providerKey;
-        isByok = true;
-      } else {
-        const userKey = await getDecryptedApiKeyForUser(userId);
-        if (userKey) {
-          apiKey = userKey;
-          isByok = true;
-        }
-      }
-    } catch (e) {
-      console.error('Failed to load user BYOK key:', e);
-    }
-  }
-
-  if (!apiKey) {
-    throw new Error('Gemini API key is not configured.');
-  }
+  const userKey = userId === undefined ? null : await getUserGeminiApiKey(userId);
+  const apiKey = await resolveGeminiApiKey(userId, process.env.GEMINI_API_KEY, async () => userKey);
+  const isByok = userKey !== null;
 
   const ai = new GoogleGenAI({
     apiKey,
@@ -513,7 +510,7 @@ export async function generateSpeechWithOpenAi(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: 'tts-1',
+      model: 'gpt-4o-mini-tts',
       input: input.text,
       voice: chosenVoice,
       response_format: 'wav',
@@ -530,7 +527,7 @@ export async function generateSpeechWithOpenAi(
   return {
     audioBase64: base64,
     durationSec: estimateWavDurationSeconds(base64) || Math.max(1, Math.round(input.text.length / 15)),
-    modelUsed: 'openai/tts-1',
+    modelUsed: 'openai/gpt-4o-mini-tts',
   };
 }
 

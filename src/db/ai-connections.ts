@@ -1,51 +1,17 @@
 import { and, eq, desc } from 'drizzle-orm';
 import { db } from './index.ts';
 import { userAiConnections, conversionEvents } from './schema.ts';
-import { decryptSecret, encryptSecret, maskApiKey, computeKeyFingerprint } from '../server/encryption.ts';
+import { CredentialStorageError, decryptSecret, encryptSecret, maskApiKey, computeKeyFingerprint } from '../server/encryption.ts';
 import { recordConversionEvent } from './repository.ts';
 
 export async function getUserAiConnection(userId: number) {
-  try {
-    const rows = await db
-      .select()
-      .from(userAiConnections)
-      .where(eq(userAiConnections.userId, userId))
-      .limit(1);
+  const rows = await db
+    .select()
+    .from(userAiConnections)
+    .where(eq(userAiConnections.userId, userId))
+    .limit(1);
 
-    if (rows.length === 0) {
-      return {
-        connectionType: 'managed' as const,
-        provider: 'gemini',
-        credentialStatus: 'active' as const,
-        googleAccountEmail: '',
-        googleProjectId: '',
-        maskedKey: '',
-        keyFingerprint: '',
-        connectedAt: new Date().toISOString(),
-        lastValidatedAt: null,
-      };
-    }
-
-    const conn = rows[0];
-    let maskedKey = '';
-    if (conn.connectionType === 'gemini_api_key' && conn.encryptedCredentials) {
-      const plain = await decryptSecret(conn.encryptedCredentials, `legacy-user-ai:${userId}`, conn.encryptionKeyVersion);
-      maskedKey = maskApiKey(plain);
-    }
-
-    return {
-      connectionType: conn.connectionType as 'managed' | 'google_oauth' | 'gemini_api_key',
-      provider: conn.provider,
-      credentialStatus: conn.credentialStatus as 'active' | 'invalid' | 'expired',
-      googleAccountEmail: conn.googleAccountEmail,
-      googleProjectId: conn.googleProjectId,
-      maskedKey,
-      keyFingerprint: conn.keyFingerprint,
-      connectedAt: conn.connectedAt.toISOString(),
-      lastValidatedAt: conn.lastValidatedAt?.toISOString() ?? null,
-    };
-  } catch (error) {
-    console.error('Get user AI connection failed:', error);
+  if (rows.length === 0) {
     return {
       connectionType: 'managed' as const,
       provider: 'gemini',
@@ -58,6 +24,37 @@ export async function getUserAiConnection(userId: number) {
       lastValidatedAt: null,
     };
   }
+
+  const conn = rows[0];
+  let maskedKey = '';
+  if (conn.connectionType === 'gemini_api_key') {
+    if (!conn.encryptedCredentials) {
+      throw new CredentialStorageError('CREDENTIAL_CIPHERTEXT_INVALID');
+    }
+    const plain = await decryptSecret(conn.encryptedCredentials, `legacy-user-ai:${userId}`, conn.encryptionKeyVersion);
+    maskedKey = maskApiKey(plain);
+  }
+
+  return {
+    connectionType: conn.connectionType as 'managed' | 'google_oauth' | 'gemini_api_key',
+    provider: conn.provider,
+    credentialStatus: conn.credentialStatus as 'active' | 'invalid' | 'expired',
+    googleAccountEmail: conn.googleAccountEmail,
+    googleProjectId: conn.googleProjectId,
+    maskedKey,
+    keyFingerprint: conn.keyFingerprint,
+    connectedAt: conn.connectedAt.toISOString(),
+    lastValidatedAt: conn.lastValidatedAt?.toISOString() ?? null,
+  };
+}
+
+export async function hasUserGeminiApiKeyConnection(userId: number): Promise<boolean> {
+  const rows = await db
+    .select({ connectionType: userAiConnections.connectionType })
+    .from(userAiConnections)
+    .where(eq(userAiConnections.userId, userId))
+    .limit(1);
+  return rows[0]?.connectionType === 'gemini_api_key';
 }
 
 export async function saveUserApiKeyConnection(userId: number, apiKey: string) {
@@ -134,8 +131,12 @@ export async function getDecryptedApiKeyForUser(userId: number): Promise<string 
     .where(and(eq(userAiConnections.userId, userId), eq(userAiConnections.connectionType, 'gemini_api_key')))
     .limit(1);
 
-  if (rows.length === 0 || !rows[0].encryptedCredentials) {
+  if (rows.length === 0) {
     return null;
+  }
+
+  if (!rows[0].encryptedCredentials) {
+    throw new CredentialStorageError('CREDENTIAL_CIPHERTEXT_INVALID');
   }
 
   return decryptSecret(rows[0].encryptedCredentials, `legacy-user-ai:${userId}`, rows[0].encryptionKeyVersion);

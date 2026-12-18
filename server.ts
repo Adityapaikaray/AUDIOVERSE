@@ -30,6 +30,7 @@ import {
   generateSpeechWithElevenLabs,
   generateSpeechWithGemini,
   generateSpeechWithOpenAi,
+  hasUserGeminiByokKey,
   prepareIndianScriptWithGemini,
   transcribeAudioWithGemini,
   transcribeAudioWithOpenAi,
@@ -319,22 +320,53 @@ import {
 } from './src/db/ai-connections.ts';
 import { GoogleGenAI } from '@google/genai';
 import { CredentialStorageError } from './src/server/encryption.ts';
+import { creditsForGeneration } from './src/server/credential-selection.ts';
 import {
   deleteProviderConnection,
   getProviderKey,
+  hasProviderConnection,
   listProviderConnections,
   recordProviderValidation,
   saveProviderConnection,
   type ProviderId,
 } from './src/db/provider-connections.ts';
 
-const PROVIDERS: Record<ProviderId, { name: string; validate: (key: string) => Promise<boolean> }> = {
-  openai: { name: 'OpenAI', validate: async (key) => (await fetch('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${key}` } })).ok },
-  gemini: { name: 'Google Gemini', validate: async (key) => (await fetch('https://generativelanguage.googleapis.com/v1beta/models', { headers: { 'x-goog-api-key': key } })).ok },
-  elevenlabs: { name: 'ElevenLabs', validate: async (key) => (await fetch('https://api.elevenlabs.io/v1/user', { headers: { 'xi-api-key': key } })).ok },
+const PROVIDERS: Record<ProviderId, { name: string }> = {
+  openai: { name: 'OpenAI' },
+  gemini: { name: 'Google Gemini' },
+  elevenlabs: { name: 'ElevenLabs' },
 };
+function credentialStorageFailure(error: unknown): { status: number; message: string } {
+  if (!(error instanceof CredentialStorageError)) return { status: 503, message: 'Credential storage is unavailable. Please try again later.' };
+  const messages: Record<CredentialStorageError['code'], string> = {
+    KMS_CONFIG_MISSING: 'Secure key storage is not configured. Contact the AUDIOVERSE administrator.',
+    KMS_IDENTITY_UNAVAILABLE: 'The server identity could not access secure key storage. Contact the AUDIOVERSE administrator.',
+    KMS_PERMISSION_DENIED: 'Secure key storage permission is missing. Contact the AUDIOVERSE administrator.',
+    KMS_KEY_NOT_FOUND: 'Secure key storage is misconfigured. Contact the AUDIOVERSE administrator.',
+    KMS_UNAVAILABLE: 'Secure key storage is temporarily unavailable. Please try again later.',
+    LEGACY_KEY_UNAVAILABLE: 'An existing saved credential needs its previous encryption key. Contact the AUDIOVERSE administrator.',
+    CREDENTIAL_CIPHERTEXT_INVALID: 'A saved credential could not be decrypted. Reconnect that provider key.',
+  };
+  return { status: 503, message: messages[error.code] };
+}
 const isProviderId = (value: unknown): value is ProviderId =>
   typeof value === 'string' && Object.hasOwn(PROVIDERS, value);
+
+async function validateProviderKey(provider: ProviderId, key: string): Promise<boolean> {
+  const response = await fetch(
+    provider === 'openai' ? 'https://api.openai.com/v1/models'
+      : provider === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta/models'
+        : 'https://api.elevenlabs.io/v1/user',
+    {
+      headers: provider === 'openai' ? { Authorization: `Bearer ${key}` }
+        : provider === 'gemini' ? { 'x-goog-api-key': key }
+          : { 'xi-api-key': key },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (response.status === 429 || response.status >= 500) throw new Error('PROVIDER_UNAVAILABLE');
+  return response.ok;
+}
 
 app.get('/api/settings/provider-connections', requireAuth, async (req: AuthRequest, res) => {
   try {
@@ -349,51 +381,40 @@ app.get('/api/settings/provider-connections', requireAuth, async (req: AuthReque
 app.post('/api/settings/provider-connections', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
+    res.setHeader('Cache-Control', 'no-store');
     const rate = checkRateLimit(`provider_key:${user.uid}`, 10, 60_000);
     if (!rate.allowed) { res.status(429).json({ error: 'Too many connection attempts. Please wait and try again.' }); return; }
     const { provider, apiKey } = req.body ?? {};
     if (!isProviderId(provider) || typeof apiKey !== 'string' || apiKey.trim().length < 12 || apiKey.length > 512) {
       res.status(400).json({ error: 'Choose a supported provider and enter a valid API key.' }); return;
     }
-    let valid = false;
-    try { valid = await PROVIDERS[provider].validate(apiKey.trim()); } catch { /* redact provider/network details */ }
+    let valid: boolean;
+    try { valid = await validateProviderKey(provider, apiKey.trim()); }
+    catch { res.status(502).json({ error: `${PROVIDERS[provider].name} is temporarily unavailable. Try again later.` }); return; }
     if (!valid) { res.status(400).json({ error: `${PROVIDERS[provider].name} could not verify this key. Check it and try again.` }); return; }
     const connection = await saveProviderConnection(user.id, provider, apiKey.trim());
     res.setHeader('Cache-Control', 'no-store');
     res.json({ success: true, connection });
   } catch (error) {
-    if (error instanceof CredentialStorageError) {
-      console.error('Provider credential encryption failed:', error.code);
-      const message = error.code === 'KMS_CONFIG_MISSING'
-        ? 'KMS configuration missing. Environment variables GOOGLE_CLOUD_PROJECT, KMS_LOCATION, KMS_KEY_RING, and KMS_KEY_NAME must be configured on Cloud Run.'
-        : error.code === 'KMS_PERMISSION_DENIED'
-          ? 'KMS permission denied. Cloud Run service account lacks roles/cloudkms.cryptoKeyEncrypterDecrypter on the key.'
-          : error.code === 'KMS_KEY_NOT_FOUND'
-            ? 'KMS key not found. Ensure key ring "audioverse" and key "user-provider-credentials" exist in Cloud KMS.'
-          : error.code === 'LEGACY_KEY_UNAVAILABLE'
-            ? 'An existing saved credential requires its previous encryption key.'
-          : error.code === 'KMS_IDENTITY_UNAVAILABLE'
-            ? 'The server identity could not access Cloud KMS.'
-            : 'Cloud KMS encryption service is temporarily unavailable. Please try again later.';
-      res.status(503).json({ error: message, code: error.code });
-      return;
-    }
-    console.error('Provider credential persistence failed: database storage unavailable.', error);
-    res.status(503).json({ error: 'Database storage unavailable. Cloud SQL could not persist the connection.' });
+    const failure = credentialStorageFailure(error);
+    console.error('Provider credential persistence failed:', error instanceof CredentialStorageError ? error.code : 'DATABASE_UNAVAILABLE');
+    res.status(failure.status).json({ error: failure.message });
   }
 });
 
 app.post('/api/settings/provider-connections/test', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
+    res.setHeader('Cache-Control', 'no-store');
     const { provider } = req.body ?? {};
     if (!isProviderId(provider)) { res.status(400).json({ error: 'Choose a supported provider.' }); return; }
     const key = await getProviderKey(user.id, provider);
     if (!key) { res.status(404).json({ error: 'No saved connection exists for this provider.' }); return; }
     const rate = checkRateLimit(`provider_test:${user.uid}`, 20, 60_000);
     if (!rate.allowed) { res.status(429).json({ error: 'Too many connection tests. Please wait and try again.' }); return; }
-    let valid = false;
-    try { valid = await PROVIDERS[provider].validate(key); } catch { /* redact provider/network details */ }
+    let valid: boolean;
+    try { valid = await validateProviderKey(provider, key); }
+    catch { res.status(502).json({ error: `${PROVIDERS[provider].name} is temporarily unavailable. Try again later.` }); return; }
     await recordProviderValidation(user.id, provider, valid);
     res.setHeader('Cache-Control', 'no-store');
     if (!valid) { res.status(400).json({ error: `${PROVIDERS[provider].name} rejected the saved key. Please check the key.` }); return; }
@@ -401,21 +422,11 @@ app.post('/api/settings/provider-connections/test', requireAuth, async (req: Aut
   } catch (error) {
     if (error instanceof CredentialStorageError) {
       console.error('Provider credential decryption failed:', error.code);
-      const message = error.code === 'KMS_PERMISSION_DENIED'
-        ? 'KMS permission denied. Cloud Run service account lacks roles/cloudkms.cryptoKeyEncrypterDecrypter on the key.'
-        : error.code === 'KMS_KEY_NOT_FOUND'
-          ? 'KMS key not found. Ensure key ring "audioverse" and key "user-provider-credentials" exist in Cloud KMS.'
-        : error.code === 'KMS_CONFIG_MISSING'
-          ? 'KMS configuration missing. Environment variables must be configured on Cloud Run.'
-        : error.code === 'LEGACY_KEY_UNAVAILABLE'
-          ? 'An existing saved credential requires its previous encryption key.'
-        : error.code === 'KMS_IDENTITY_UNAVAILABLE'
-          ? 'The server identity could not access Cloud KMS.'
-          : 'Cloud KMS encryption service is temporarily unavailable. Please try again later.';
-      res.status(503).json({ error: message, code: error.code });
+      const failure = credentialStorageFailure(error);
+      res.status(failure.status).json({ error: failure.message });
       return;
     }
-    console.error('Provider connection test failed:', error);
+    console.error('Provider connection test failed.');
     res.status(502).json({ error: 'Connection test failed. Try again later.' });
   }
 });
@@ -423,6 +434,7 @@ app.post('/api/settings/provider-connections/test', requireAuth, async (req: Aut
 app.delete('/api/settings/provider-connections/:provider', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
+    res.setHeader('Cache-Control', 'no-store');
     if (!isProviderId(req.params.provider)) { res.status(400).json({ error: 'Unsupported provider.' }); return; }
     await deleteProviderConnection(user.id, req.params.provider);
     res.json({ success: true });
@@ -434,17 +446,20 @@ app.delete('/api/settings/provider-connections/:provider', requireAuth, async (r
 app.get('/api/settings/ai-connection', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
+    res.setHeader('Cache-Control', 'no-store');
     const conn = await getUserAiConnection(user.id);
     res.json(conn);
   } catch (error: unknown) {
-    console.error('Get AI connection error:', error);
-    res.status(500).json({ error: 'Failed to fetch AI provider connection status.' });
+    const failure = credentialStorageFailure(error);
+    console.error('Get AI connection failed:', error instanceof CredentialStorageError ? error.code : 'DATABASE_UNAVAILABLE');
+    res.status(failure.status).json({ error: failure.message });
   }
 });
 
 app.post('/api/settings/gemini-key', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
+    res.setHeader('Cache-Control', 'no-store');
     const rate = checkRateLimit(`gemini_key:${user.uid}`, 10, 60_000);
     if (!rate.allowed) {
       res.status(429).json({ error: 'Rate limit exceeded. Please wait before saving another key.' });
@@ -467,24 +482,23 @@ app.post('/api/settings/gemini-key', requireAuth, async (req: AuthRequest, res) 
         store: false,
       });
     } catch (testErr: unknown) {
-      const msg = testErr instanceof Error ? testErr.message : 'Invalid Gemini API key.';
-      res.status(400).json({
-        error: `Your Gemini API key could not be verified. Check the key and try again. (${msg})`,
-      });
+      res.status(400).json({ error: 'Gemini could not verify this API key. Check it and try again.' });
       return;
     }
 
     const saved = await saveUserApiKeyConnection(user.id, trimmedKey);
     res.json({ success: true, ...saved });
   } catch (error: unknown) {
-    console.error('Save Gemini key error:', error);
-    res.status(500).json({ error: 'Failed to save Gemini API key securely.' });
+    const failure = credentialStorageFailure(error);
+    console.error('Save Gemini key failed:', error instanceof CredentialStorageError ? error.code : 'DATABASE_UNAVAILABLE');
+    res.status(failure.status).json({ error: failure.message });
   }
 });
 
 app.post('/api/settings/gemini-key/test', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
+    res.setHeader('Cache-Control', 'no-store');
     const { apiKey } = req.body ?? {};
     const keyToTest = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : null;
 
@@ -513,20 +527,27 @@ app.post('/api/settings/gemini-key/test', requireAuth, async (req: AuthRequest, 
 
     res.json({ success: true, message: 'Gemini connected successfully.' });
   } catch (error: unknown) {
-    console.error('Test Gemini key error:', error);
-    const msg = error instanceof Error ? error.message : 'Verification failed.';
-    res.status(400).json({ error: `Your Gemini API key could not be verified: ${msg}` });
+    if (error instanceof CredentialStorageError) {
+      const failure = credentialStorageFailure(error);
+      console.error('Test Gemini key storage failed:', error.code);
+      res.status(failure.status).json({ error: failure.message });
+      return;
+    }
+    console.error('Test Gemini key failed.');
+    res.status(502).json({ error: 'Gemini could not verify the API key. Check it and try again.' });
   }
 });
 
 app.delete('/api/settings/ai-connection', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
+    res.setHeader('Cache-Control', 'no-store');
     const cleared = await removeUserAiConnection(user.id);
     res.json({ success: true, ...cleared });
   } catch (error: unknown) {
-    console.error('Remove AI connection error:', error);
-    res.status(500).json({ error: 'Failed to disconnect AI provider.' });
+    console.error('Remove AI connection failed:', error instanceof CredentialStorageError ? error.code : 'DATABASE_UNAVAILABLE');
+    const failure = credentialStorageFailure(error);
+    res.status(failure.status).json({ error: failure.message });
   }
 });
 
@@ -682,6 +703,10 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
     let chosenProvider = 'managed';
     let byokKey: string | null = null;
 
+    if (requestedProvider && !['managed', 'openai', 'gemini', 'elevenlabs'].includes(requestedProvider)) {
+      res.status(400).json({ error: 'Choose a supported speech provider.' });
+      return;
+    }
     if (requestedProvider === 'openai') {
       byokKey = await getProviderKey(user.id, 'openai');
       if (!byokKey) {
@@ -703,11 +728,23 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
         return;
       }
       chosenProvider = 'gemini';
+    } else if (requestedProvider === 'managed') {
+      chosenProvider = 'managed';
     } else {
       const geminiByok = (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
       if (geminiByok) {
         byokKey = geminiByok;
         chosenProvider = 'gemini';
+      } else if (!requestedProvider) {
+        const openAiKey = await getProviderKey(user.id, 'openai');
+        const elevenLabsKey = openAiKey ? null : await getProviderKey(user.id, 'elevenlabs');
+        if (openAiKey) {
+          byokKey = openAiKey;
+          chosenProvider = 'openai';
+        } else if (elevenLabsKey) {
+          byokKey = elevenLabsKey;
+          chosenProvider = 'elevenlabs';
+        }
       }
     }
 
@@ -761,7 +798,7 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
               typeof secondaryStyle === 'string' ? secondaryStyle.slice(0, 300) : undefined,
             useVoiceDesignModel: Boolean(useVoiceDesignModel),
           },
-          user.id,
+          chosenProvider === 'managed' ? undefined : user.id,
         );
       }
 
@@ -792,7 +829,7 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
         language: cleanLanguage,
         style: typeof stylePrompt === 'string' ? stylePrompt.slice(0, 120) : '',
         category: mode === 'dialogue' ? 'Dialogue' : 'Speech',
-        format: 'wav',
+        format: chosenProvider === 'elevenlabs' ? 'mp3' : 'wav',
         durationSec: ttsResult.durationSec,
         creditsUsed: creditCost,
         audioBase64: ttsResult.audioBase64,
@@ -826,15 +863,16 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
       if (creditCost > 0) {
         await refundCreditsAtomically(user.id, creditCost, 'Refund: speech generation failed');
       }
-      console.error('Speech generation error:', aiError);
-      const message =
-        aiError instanceof Error ? aiError.message : 'Speech generation failed.';
-      res.status(502).json({ error: message });
+      console.error('Speech generation failed:', aiError instanceof CredentialStorageError ? aiError.code : 'PROVIDER_REQUEST_FAILED');
+      const failure = credentialStorageFailure(aiError);
+      res.status(aiError instanceof CredentialStorageError ? failure.status : 502).json({
+        error: aiError instanceof CredentialStorageError ? failure.message : `${chosenProvider === 'managed' ? 'Gemini' : chosenProvider} speech generation failed. Check the saved connection and try again.`,
+      });
     }
   } catch (error: unknown) {
-    console.error('TTS route error:', error);
-    const message = error instanceof Error ? error.message : 'Failed to process TTS request.';
-    res.status(500).json({ error: message });
+    console.error('TTS route failed:', error instanceof CredentialStorageError ? error.code : 'REQUEST_FAILED');
+    const failure = credentialStorageFailure(error);
+    res.status(failure.status).json({ error: failure.message });
   }
 });
 
@@ -864,11 +902,17 @@ app.post('/api/sfx/recipe', requireAuth, async (req: AuthRequest, res) => {
     }
 
     const creditCost = 3;
-    const debitedUser = await deductCreditsAtomically(
+    const usesByok = await hasUserGeminiByokKey(user.id);
+    if (!usesByok && (await hasProviderConnection(user.id, 'openai') || await hasProviderConnection(user.id, 'elevenlabs'))) {
+      res.status(400).json({ error: 'Sound effect recipe generation requires Gemini. Connect a Gemini key or disconnect the other provider to use managed AI.' });
+      return;
+    }
+    const chargedCredits = creditsForGeneration(usesByok, creditCost);
+    const debitedUser = chargedCredits > 0 ? await deductCreditsAtomically(
       user.id,
-      creditCost,
+      chargedCredits,
       `SFX synthesis (${validCategory})`,
-    );
+    ) : user;
     if (!debitedUser) {
       res.status(402).json({
         error: `Insufficient credits. Sound effect synthesis requires ${creditCost} credits.`,
@@ -891,27 +935,28 @@ app.post('/api/sfx/recipe', requireAuth, async (req: AuthRequest, res) => {
         eventType: 'generation_success',
         toolId: 'sfx',
         language: 'en-IN',
-        creditsUsed: creditCost,
+        creditsUsed: chargedCredits,
         sourcePath: extractRefererPath(req),
         metadata: { category: validCategory, durationSec: numericDuration },
       });
 
       res.json({
         recipe,
-        creditsUsed: creditCost,
+        creditsUsed: chargedCredits,
         creditsBalance: debitedUser.creditsBalance,
       });
     } catch (aiError: unknown) {
-      await refundCreditsAtomically(user.id, creditCost, 'Refund: SFX synthesis failed');
-      console.error('SFX Gemini recipe error:', aiError);
-      const message =
-        aiError instanceof Error ? aiError.message : 'Failed to design sound synthesis recipe.';
-      res.status(502).json({ error: message });
+      if (chargedCredits > 0) await refundCreditsAtomically(user.id, chargedCredits, 'Refund: SFX synthesis failed');
+      console.error('SFX recipe failed:', aiError instanceof CredentialStorageError ? aiError.code : 'PROVIDER_REQUEST_FAILED');
+      const failure = credentialStorageFailure(aiError);
+      res.status(aiError instanceof CredentialStorageError ? failure.status : 502).json({
+        error: aiError instanceof CredentialStorageError ? failure.message : 'Gemini could not design the sound synthesis recipe. Try again later.',
+      });
     }
   } catch (error: unknown) {
-    console.error('SFX recipe route error:', error);
-    const message = error instanceof Error ? error.message : 'Failed to synthesize sound effect.';
-    res.status(500).json({ error: message });
+    console.error('SFX recipe route failed:', error instanceof CredentialStorageError ? error.code : 'REQUEST_FAILED');
+    const failure = credentialStorageFailure(error);
+    res.status(failure.status).json({ error: failure.message });
   }
 });
 
@@ -960,6 +1005,10 @@ app.post('/api/audio/transcribe', requireAuth, async (req: AuthRequest, res) => 
     let chosenProvider = 'gemini';
     let byokKey: string | null = null;
 
+    if (requestedProvider && !['managed', 'openai', 'gemini'].includes(requestedProvider)) {
+      res.status(400).json({ error: 'This provider does not support audio transcription.' });
+      return;
+    }
     if (requestedProvider === 'openai') {
       byokKey = await getProviderKey(user.id, 'openai');
       if (!byokKey) {
@@ -967,10 +1016,28 @@ app.post('/api/audio/transcribe', requireAuth, async (req: AuthRequest, res) => 
         return;
       }
       chosenProvider = 'openai';
+    } else if (requestedProvider === 'managed') {
+      chosenProvider = 'managed';
+    } else if (requestedProvider === 'gemini') {
+      byokKey = (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
+      if (!byokKey) {
+        res.status(400).json({ error: 'Gemini API key not connected. Connect it in API Connections first.' });
+        return;
+      }
+      chosenProvider = 'gemini';
     } else {
       const geminiByok = (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
       if (geminiByok) {
         byokKey = geminiByok;
+      } else {
+        const openAiKey = await getProviderKey(user.id, 'openai');
+        if (openAiKey) {
+          byokKey = openAiKey;
+          chosenProvider = 'openai';
+        } else if (await getProviderKey(user.id, 'elevenlabs')) {
+          res.status(400).json({ error: 'ElevenLabs does not support transcription. Connect Gemini or OpenAI, or choose managed AI.' });
+          return;
+        }
       }
     }
 
@@ -1006,7 +1073,7 @@ app.post('/api/audio/transcribe', requireAuth, async (req: AuthRequest, res) => 
             includeTimestamps: Boolean(includeTimestamps),
             languageHint: typeof languageHint === 'string' ? languageHint.slice(0, 80) : '',
           },
-          user.id,
+          chosenProvider === 'managed' ? undefined : user.id,
         );
         transcriptText = result.transcript;
       }
@@ -1032,14 +1099,16 @@ app.post('/api/audio/transcribe', requireAuth, async (req: AuthRequest, res) => 
       if (creditCost > 0) {
         await refundCreditsAtomically(user.id, creditCost, 'Refund: audio transcription failed');
       }
-      console.error('Transcription error:', aiError);
-      const message =
-        aiError instanceof Error ? aiError.message : 'Audio transcription failed.';
-      res.status(502).json({ error: message });
+      console.error('Transcription failed:', aiError instanceof CredentialStorageError ? aiError.code : 'PROVIDER_REQUEST_FAILED');
+      const failure = credentialStorageFailure(aiError);
+      res.status(aiError instanceof CredentialStorageError ? failure.status : 502).json({
+        error: aiError instanceof CredentialStorageError ? failure.message : `${chosenProvider === 'openai' ? 'OpenAI' : 'Gemini'} transcription failed. Check the saved connection and try again.`,
+      });
     }
   } catch (error: unknown) {
-    console.error('Transcribe route error:', error);
-    res.status(500).json({ error: 'Failed to process audio transcription.' });
+    console.error('Transcription route failed:', error instanceof CredentialStorageError ? error.code : 'REQUEST_FAILED');
+    const failure = credentialStorageFailure(error);
+    res.status(failure.status).json({ error: failure.message });
   }
 });
 
