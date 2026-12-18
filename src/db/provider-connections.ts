@@ -45,6 +45,14 @@ export async function getProviderKey(userId: number, provider: ProviderId) {
     : null;
 }
 
+export async function hasProviderConnection(userId: number, provider: ProviderId): Promise<boolean> {
+  const rows = await db.select({ id: userProviderConnections.id })
+    .from(userProviderConnections).where(and(
+      eq(userProviderConnections.userId, userId), eq(userProviderConnections.provider, provider),
+    )).limit(1);
+  return rows.length > 0;
+}
+
 export async function deleteProviderConnection(userId: number, provider: ProviderId) {
   await db.delete(userProviderConnections).where(and(
     eq(userProviderConnections.userId, userId), eq(userProviderConnections.provider, provider),

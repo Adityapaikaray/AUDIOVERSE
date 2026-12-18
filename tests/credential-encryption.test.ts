@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
 import { adminApp } from '../src/lib/firebase-admin.ts';
 import { CredentialStorageError, decryptSecret, encryptSecret } from '../src/server/encryption.ts';
+import { creditsForGeneration, resolveGeminiApiKey } from '../src/server/credential-selection.ts';
 
 const config = {
   GOOGLE_CLOUD_PROJECT: process.env.GOOGLE_CLOUD_PROJECT,
@@ -56,4 +57,24 @@ test('encrypts credentials with an authenticated envelope and binds ciphertext t
     decryptSecret(saved.ciphertext, 'provider-credential:43:openai', saved.keyVersion),
     (error: unknown) => error instanceof CredentialStorageError && error.code === 'CREDENTIAL_CIPHERTEXT_INVALID',
   );
+});
+
+test('does not fall back to the managed Gemini key when loading a saved user key fails', async () => {
+  const kmsFailure = new CredentialStorageError('KMS_PERMISSION_DENIED');
+  await assert.rejects(
+    resolveGeminiApiKey(42, 'platform-managed-key', async () => { throw kmsFailure; }),
+    (error: unknown) => error === kmsFailure,
+  );
+});
+
+test('uses the managed Gemini key only when the user has no saved key', async () => {
+  assert.equal(
+    await resolveGeminiApiKey(42, 'platform-managed-key', async () => null),
+    'platform-managed-key',
+  );
+});
+
+test('BYOK generations are free while managed generations retain their standard charge', () => {
+  assert.equal(creditsForGeneration(true, 24), 0);
+  assert.equal(creditsForGeneration(false, 24), 24);
 });

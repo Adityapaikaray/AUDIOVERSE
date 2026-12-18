@@ -1,23 +1,22 @@
 import { GoogleGenAI } from '@google/genai';
 import { LANGUAGES, type SfxCategory, type SfxSynthesisRecipe } from '../types/studio.ts';
-import { getDecryptedApiKeyForUser } from '../db/ai-connections.ts';
+import { getDecryptedApiKeyForUser, hasUserGeminiApiKeyConnection } from '../db/ai-connections.ts';
+import { getProviderKey, hasProviderConnection } from '../db/provider-connections.ts';
+import { resolveGeminiApiKey } from './credential-selection.ts';
+
+async function getUserGeminiApiKey(userId: number): Promise<string | null> {
+  const providerCenterKey = await getProviderKey(userId, 'gemini');
+  if (providerCenterKey) return providerCenterKey;
+  return getDecryptedApiKeyForUser(userId);
+}
+
+export async function hasUserGeminiByokKey(userId: number): Promise<boolean> {
+  if (await hasProviderConnection(userId, 'gemini')) return true;
+  return hasUserGeminiApiKeyConnection(userId);
+}
 
 async function getClientForUser(userId?: number): Promise<{ ai: GoogleGenAI; audioAi: GoogleGenAI }> {
-  let apiKey = process.env.GEMINI_API_KEY;
-  if (userId) {
-    try {
-      const userKey = await getDecryptedApiKeyForUser(userId);
-      if (userKey) {
-        apiKey = userKey;
-      }
-    } catch (e) {
-      console.error('Failed to load user BYOK key:', e);
-    }
-  }
-
-  if (!apiKey) {
-    throw new Error('Gemini API key is not configured.');
-  }
+  const apiKey = await resolveGeminiApiKey(userId, process.env.GEMINI_API_KEY, getUserGeminiApiKey);
 
   const ai = new GoogleGenAI({
     apiKey,
