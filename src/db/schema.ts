@@ -1,3 +1,4 @@
+/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 import { relations } from 'drizzle-orm';
 import {
   integer,
@@ -130,6 +131,23 @@ export const userAiConnections = pgTable('user_ai_connections', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+// BYOK connections are separate per provider; keep the legacy Gemini account
+// connection above intact for backwards compatibility.
+export const userProviderConnections = pgTable('user_provider_connections', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  provider: text('provider').notNull(),
+  encryptedApiKey: text('encrypted_api_key').notNull(),
+  encryptionKeyVersion: text('encryption_key_version').notNull().default('v1'),
+  keyFingerprint: text('key_fingerprint').notNull(),
+  maskedKey: text('masked_key').notNull(),
+  connectionStatus: text('connection_status').notNull().default('connected'),
+  lastValidatedAt: timestamp('last_validated_at'),
+  lastUsedAt: timestamp('last_used_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => [uniqueIndex('user_provider_connections_owner_provider_idx').on(table.userId, table.provider)]);
+
 export const usersRelations = relations(users, ({ many, one }) => ({
   projects: many(projects),
   generations: many(generations),
@@ -141,6 +159,7 @@ export const usersRelations = relations(users, ({ many, one }) => ({
     fields: [users.id],
     references: [userAiConnections.userId],
   }),
+  providerConnections: many(userProviderConnections),
 }));
 
 export const projectsRelations = relations(projects, ({ one, many }) => ({
@@ -174,6 +193,10 @@ export const userAiConnectionsRelations = relations(userAiConnections, ({ one })
     fields: [userAiConnections.userId],
     references: [users.id],
   }),
+}));
+
+export const userProviderConnectionsRelations = relations(userProviderConnections, ({ one }) => ({
+  user: one(users, { fields: [userProviderConnections.userId], references: [users.id] }),
 }));
 
 

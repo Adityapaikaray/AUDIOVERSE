@@ -1,11 +1,15 @@
+/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 import {
   ArrowRight,
   AudioLines,
+  KeyRound,
   FolderKanban,
   Heart,
   Play,
   Sparkles,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { authFetch } from '../lib/firebase';
 import { formatIndianNumber } from '../lib/i18n';
 import { AnimatedStudioWave } from '../components/AnimatedStudioWave';
 import { CreditUsageAnalytics } from '../components/CreditUsageAnalytics';
@@ -141,6 +145,20 @@ export function DashboardView({
   const recentGens = data?.recentGenerations ?? [];
   const recentProjects = data?.recentProjects ?? [];
   const favoriteIds = data?.favoriteVoiceIds ?? [];
+  const [connectedProviders, setConnectedProviders] = useState<Array<{ provider: string; connectionStatus: string }>>([]);
+  const [connectionLoading, setConnectionLoading] = useState(false);
+  const [connectionLoadFailed, setConnectionLoadFailed] = useState(false);
+  useEffect(() => {
+    if (!isAuthenticated) { setConnectedProviders([]); return; }
+    let alive = true;
+    setConnectionLoading(true);
+    void authFetch('/api/settings/provider-connections').then(async (res) => {
+      if (!res.ok) throw new Error('Could not load connection status');
+      const json = await res.json();
+      if (alive) { setConnectedProviders(json.connections ?? []); setConnectionLoadFailed(false); }
+    }).catch(() => { if (alive) { setConnectedProviders([]); setConnectionLoadFailed(true); } }).finally(() => { if (alive) setConnectionLoading(false); });
+    return () => { alive = false; };
+  }, [isAuthenticated]);
   const favVoices = VOICE_PRESETS.filter((v) => favoriteIds.includes(v.id));
 
   const maxDaily = Math.max(
@@ -331,6 +349,16 @@ export function DashboardView({
               caption="AUDIOVERSE Mastering Suite · Natural Acoustics & Multilingual Synthesis"
             />
           </div>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-[#E7E3F3] bg-white p-5 shadow-sm sm:p-6">
+        <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-start gap-4">
+            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#F0EDFA] text-[#8075C3]"><KeyRound size={22} strokeWidth={1.6}/></div>
+            <div><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-[#252432]">Connect Your AI APIs</h2><span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${connectionLoading ? 'bg-[#FAFAFC] text-[#777783]' : connectionLoadFailed || connectedProviders.some(c => c.connectionStatus === 'attention') ? 'bg-amber-50 text-amber-800' : connectedProviders.length ? 'bg-emerald-50 text-emerald-700' : 'bg-[#F6F5F9] text-[#777783]'}`}>{connectionLoading ? 'Checking' : connectionLoadFailed || connectedProviders.some(c => c.connectionStatus === 'attention') ? 'Connection needs attention' : connectedProviders.length ? 'API connected' : 'No API connected'}</span></div><p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#777783]">Bring your own AI API keys and connect your favourite AI providers to power your audio creations.</p><div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-[#777783]">{[['openai','OpenAI'],['gemini','Gemini'],['elevenlabs','ElevenLabs']].map(([id,name])=>{ const connected = connectedProviders.find(c => c.provider === id); return <span key={id} className="inline-flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${connected?.connectionStatus === 'attention' ? 'bg-amber-500' : connected ? 'bg-emerald-500' : 'bg-[#D5D3DC]'}`}/>{name}: {connected?.connectionStatus === 'attention' ? 'Needs attention' : connected ? 'Connected' : 'Not connected'}</span>; })}</div></div>
+          </div>
+          <button type="button" onClick={() => onNavigate('settings')} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#8075C3] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#6E62B6]"><span>Manage API Connections</span><ArrowRight size={16}/></button>
         </div>
       </section>
 

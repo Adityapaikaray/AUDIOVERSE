@@ -1,3 +1,4 @@
+/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 import { useEffect, useState } from 'react';
 import {
   Activity,
@@ -21,7 +22,7 @@ import {
   type UiLocale,
   type UserProfile,
 } from '../types/studio';
-import { AiProviderSettingsView } from './settings/AiProviderSettingsView';
+import { ProviderConnectionsCenter } from './settings/ProviderConnectionsCenter';
 
 interface SettingsViewProps {
   isAuthenticated: boolean;
@@ -125,7 +126,7 @@ export function SettingsView({
   onToast,
   onSignIn,
 }: SettingsViewProps) {
-  const [activeTab, setActiveTab] = useState<'account' | 'plans' | 'providers' | 'admin'>('account');
+  const [activeTab, setActiveTab] = useState<'account' | 'plans' | 'providers' | 'admin'>('providers');
   const [adminData, setAdminData] = useState<AdminOverviewPayload | null>(null);
   const [loadingAdmin, setLoadingAdmin] = useState(false);
   const [creditDeltaByUser, setCreditDeltaByUser] = useState<Record<number, string>>({});
@@ -446,7 +447,7 @@ export function SettingsView({
 
       {activeTab === 'providers' && (
         <div className="space-y-8">
-          <AiProviderSettingsView
+          <ProviderConnectionsCenter
             isAuthenticated={isAuthenticated}
             onToast={onToast}
             onSignIn={onSignIn}

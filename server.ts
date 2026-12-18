@@ -1,3 +1,4 @@
+/Users/adityapaikaray/.zprofile:19: no such file or directory: /opt/homebrew/bin/brew
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -314,6 +315,86 @@ import {
   removeUserAiConnection,
 } from './src/db/ai-connections.ts';
 import { GoogleGenAI } from '@google/genai';
+import {
+  deleteProviderConnection,
+  getProviderKey,
+  listProviderConnections,
+  recordProviderValidation,
+  saveProviderConnection,
+  type ProviderId,
+} from './src/db/provider-connections.ts';
+
+const PROVIDERS: Record<ProviderId, { name: string; validate: (key: string) => Promise<boolean> }> = {
+  openai: { name: 'OpenAI', validate: async (key) => (await fetch('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${key}` } })).ok },
+  gemini: { name: 'Google Gemini', validate: async (key) => (await fetch('https://generativelanguage.googleapis.com/v1beta/models', { headers: { 'x-goog-api-key': key } })).ok },
+  elevenlabs: { name: 'ElevenLabs', validate: async (key) => (await fetch('https://api.elevenlabs.io/v1/user', { headers: { 'xi-api-key': key } })).ok },
+};
+const isProviderId = (value: unknown): value is ProviderId =>
+  typeof value === 'string' && Object.hasOwn(PROVIDERS, value);
+
+app.get('/api/settings/provider-connections', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ connections: await listProviderConnections(user.id) });
+  } catch {
+    res.status(500).json({ error: 'Unable to load provider connections.' });
+  }
+});
+
+app.post('/api/settings/provider-connections', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    const rate = checkRateLimit(`provider_key:${user.uid}`, 10, 60_000);
+    if (!rate.allowed) { res.status(429).json({ error: 'Too many connection attempts. Please wait and try again.' }); return; }
+    const { provider, apiKey } = req.body ?? {};
+    if (!isProviderId(provider) || typeof apiKey !== 'string' || apiKey.trim().length < 12 || apiKey.length > 512) {
+      res.status(400).json({ error: 'Choose a supported provider and enter a valid API key.' }); return;
+    }
+    let valid = false;
+    try { valid = await PROVIDERS[provider].validate(apiKey.trim()); } catch { /* redact provider/network details */ }
+    if (!valid) { res.status(400).json({ error: `${PROVIDERS[provider].name} could not verify this key. Check it and try again.` }); return; }
+    const connection = await saveProviderConnection(user.id, provider, apiKey.trim());
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, connection });
+  } catch (error) {
+    const message = error instanceof Error && error.message.includes('ENCRYPTION_MASTER_KEY')
+      ? 'Secure credential storage is not configured. Contact the AUDIOVERSE administrator.'
+      : 'Unable to save this provider connection securely.';
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/settings/provider-connections/test', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    const { provider } = req.body ?? {};
+    if (!isProviderId(provider)) { res.status(400).json({ error: 'Choose a supported provider.' }); return; }
+    const key = await getProviderKey(user.id, provider);
+    if (!key) { res.status(404).json({ error: 'No saved connection exists for this provider.' }); return; }
+    const rate = checkRateLimit(`provider_test:${user.uid}`, 20, 60_000);
+    if (!rate.allowed) { res.status(429).json({ error: 'Too many connection tests. Please wait and try again.' }); return; }
+    let valid = false;
+    try { valid = await PROVIDERS[provider].validate(key); } catch { /* redact provider/network details */ }
+    await recordProviderValidation(user.id, provider, valid);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!valid) { res.status(400).json({ error: `${PROVIDERS[provider].name} rejected the saved key.` }); return; }
+    res.json({ success: true, message: `${PROVIDERS[provider].name} connection verified.` });
+  } catch {
+    res.status(502).json({ error: 'Connection test failed. Try again later.' });
+  }
+});
+
+app.delete('/api/settings/provider-connections/:provider', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    if (!isProviderId(req.params.provider)) { res.status(400).json({ error: 'Unsupported provider.' }); return; }
+    await deleteProviderConnection(user.id, req.params.provider);
+    res.json({ success: true });
+  } catch {
+    res.status(500).json({ error: 'Unable to remove provider connection.' });
+  }
+});
 
 app.get('/api/settings/ai-connection', requireAuth, async (req: AuthRequest, res) => {
   try {
