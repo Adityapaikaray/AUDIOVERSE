@@ -129,7 +129,6 @@ export async function trackConversionEvent(params: {
       eventType: params.eventType,
       toolId: params.toolId ?? 'studio',
       language: params.language ?? 'en-IN',
-      creditsUsed: 0,
       sourcePath,
       metadata: params.metadata ?? {},
     };

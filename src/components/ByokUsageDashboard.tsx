@@ -207,7 +207,7 @@ export function ByokUsageDashboard({
                 Delivery Reliability
               </p>
               <p className="font-mono-tabular mt-1.5 text-2xl font-semibold text-[#25242F]">
-                {data.totals.totalRequests > 0 ? `${data.totals.successRate}%` : '—'}
+                {data.totals.totalRequests > 0 ? `${data.totals.successRate}%` : 'Not available'}
               </p>
               <p className="mt-1 text-[11px] text-[#777783]">Direct BYOK upstream status</p>
             </div>
@@ -229,12 +229,14 @@ export function ByokUsageDashboard({
                 Provider Tokens Logged
               </p>
               <p className="font-mono-tabular mt-1.5 text-2xl font-semibold text-[#25242F]">
-                {data.totals.totalTokens > 0 ? formatIndianNumber(data.totals.totalTokens) : '—'}
+                {data.totals.totalTokens > 0 ? formatIndianNumber(data.totals.totalTokens) : 'Not available'}
               </p>
               <p className="mt-1 text-[11px] text-[#777783]">
                 {data.totals.totalTokens > 0
                   ? `${formatIndianNumber(data.totals.totalInputTokens)} in · ${formatIndianNumber(data.totals.totalOutputTokens)} out`
-                  : 'Provider billing stays direct with your AI account'}
+                  : data.totals.totalRequests > 0
+                    ? 'Provider token breakdown not available'
+                    : 'No API calls recorded in timeframe'}
               </p>
             </div>
           </div>
@@ -308,11 +310,11 @@ export function ByokUsageDashboard({
                           <p className="font-mono-tabular text-xs font-semibold text-[#8075C3]">
                             {formatIndianNumber(item.requests)} reqs
                           </p>
-                          {item.totalTokens > 0 && (
-                            <p className="font-mono-tabular text-[10px] text-[#777783]">
-                              {formatIndianNumber(item.totalTokens)} tok
-                            </p>
-                          )}
+                          <p className="font-mono-tabular text-[10px] text-[#777783]">
+                            {item.totalTokens > 0
+                              ? `${formatIndianNumber(item.totalTokens)} tok`
+                              : 'Tokens: Not available'}
+                          </p>
                         </div>
                       </div>
                     );
@@ -384,20 +386,27 @@ export function ByokUsageDashboard({
                             <span className="font-semibold text-[#25242F]">
                               {CLIENT_PROVIDERS[ev.provider as ProviderId]?.shortName ?? ev.provider}
                             </span>
-                            {ev.model && (
-                              <span className="font-mono-tabular ml-1.5 text-[11px] text-[#777783]">
-                                {ev.model}
-                              </span>
-                            )}
+                            <span className="font-mono-tabular ml-1.5 text-[11px] text-[#777783]">
+                              {ev.model || 'Not available'}
+                            </span>
                           </td>
                           <td className="py-2.5 pr-3 text-[#25242F]">
                             {CAPABILITY_LABELS[ev.capability as ProviderCapabilityId] ?? ev.capability}
                           </td>
                           <td className="font-mono-tabular py-2.5 pr-3 text-[#777783]">
-                            {ev.characterCount > 0 ? `${formatIndianNumber(ev.characterCount)} ch` : ''}
-                            {ev.durationSec > 0 ? ` · ${ev.durationSec.toFixed(1)}s` : ''}
-                            {ev.totalTokens > 0 ? ` · ${formatIndianNumber(ev.totalTokens)} tok` : ''}
-                            {ev.characterCount === 0 && ev.durationSec === 0 && ev.totalTokens === 0 ? '—' : ''}
+                            {ev.characterCount === 0 && ev.durationSec === 0 && ev.totalTokens === 0 ? (
+                              'Not available'
+                            ) : (
+                              <>
+                                {ev.characterCount > 0 ? `${formatIndianNumber(ev.characterCount)} ch` : ''}
+                                {ev.durationSec > 0
+                                  ? `${ev.characterCount > 0 ? ' · ' : ''}${ev.durationSec.toFixed(1)}s`
+                                  : ''}
+                                {ev.totalTokens > 0
+                                  ? ` · ${formatIndianNumber(ev.totalTokens)} tok`
+                                  : ' · Tokens: Not available'}
+                              </>
+                            )}
                           </td>
                           <td className="py-2.5">
                             {ev.status === 'success' ? (

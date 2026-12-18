@@ -536,7 +536,6 @@ export async function getConversionAnalyticsSummary() {
           eventType: conversionEvents.eventType,
           toolId: conversionEvents.toolId,
           language: conversionEvents.language,
-          creditsUsed: conversionEvents.creditsUsed,
           sourcePath: conversionEvents.sourcePath,
           createdAt: conversionEvents.createdAt,
         })
