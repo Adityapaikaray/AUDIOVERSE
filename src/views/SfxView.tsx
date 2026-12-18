@@ -8,10 +8,14 @@ import { authFetch } from '../lib/firebase';
 import { renderSfxRecipeToWav } from '../lib/audio-dsp';
 import { LuxuryAudioPlayer } from '../components/LuxuryAudioPlayer';
 import type { ActiveAudioTrack } from '../components/MiniPlayerBar';
+import { ProviderSelectorBar } from '../components/ProviderSelectorBar';
 import {
   SFX_CATEGORIES,
   type GenerationRecord,
   type ProjectRecord,
+  type ProviderConnectionSummary,
+  type ProviderId,
+  type ProviderPreferences,
   type SfxCategory,
   type SfxSynthesisRecipe,
 } from '../types/studio';
@@ -19,7 +23,9 @@ import {
 interface SfxViewProps {
   isAuthenticated: boolean;
   projects: ProjectRecord[];
-  onCreditsUpdated: (balance: number) => void;
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences;
+  onOpenConnections?: () => void;
   onGenerationCreated: (gen: GenerationRecord) => void;
   onOpenInEditor: (track: ActiveAudioTrack) => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -45,12 +51,16 @@ const SFX_QUICK_PROMPTS: Record<SfxCategory, string[]> = {
 export function SfxView({
   isAuthenticated,
   projects,
-  onCreditsUpdated,
+  providerConnections = [],
+  providerPreferences,
+  onOpenConnections = () => {},
   onGenerationCreated,
   onOpenInEditor,
   onToast,
   onRequireAuth,
 }: SfxViewProps) {
+  const [selectedProvider, setSelectedProvider] = useState<ProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [category, setCategory] = useState<SfxCategory>('Temple Bells');
   const [prompt, setPrompt] = useState(SFX_QUICK_PROMPTS['Temple Bells'][0]);
   const [durationSec, setDurationSec] = useState(4.0);
@@ -80,12 +90,13 @@ export function SfxView({
           prompt: prompt.trim(),
           category,
           durationSec,
+          provider: selectedProvider || undefined,
+          model: selectedModel || undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to synthesize sound recipe.');
 
-      onCreditsUpdated(json.creditsBalance);
       const nextRecipe = json.recipe as SfxSynthesisRecipe;
       setRecipe(nextRecipe);
 
@@ -102,11 +113,11 @@ export function SfxView({
           prompt: prompt.trim(),
           category,
           durationSec: rendered.durationSec,
-          creditsUsed: json.creditsUsed,
           audioBase64: rendered.audioBase64,
           projectId: projectId ? Number(projectId) : null,
           metadataJson: JSON.stringify({
-            engine: 'gemini-4-hydrogen+webaudio',
+            provider: json.provider || selectedProvider || 'byok',
+            model: json.model || selectedModel || 'webaudio',
             layers: nextRecipe.layers.length,
           }),
         }),
@@ -116,7 +127,7 @@ export function SfxView({
         onGenerationCreated(saveJson.generation);
       }
 
-      onToast('success', 'Original sound effect synthesized via Gemini + Web Audio DSP.');
+      onToast('success', 'Original sound effect synthesized via BYOK AI + Web Audio DSP.');
     } catch (err: unknown) {
       onToast('error', err instanceof Error ? err.message : 'Sound synthesis failed.');
     } finally {
@@ -135,9 +146,22 @@ export function SfxView({
           Sound Effects
         </h1>
         <p className="text-sm text-[#777783] mt-1">
-          Synthesize original Indian ambiences, monsoon rain, temple bells, cricket crowds, and percussion via Gemini + Web Audio DSP.
+          Synthesize original Indian ambiences, monsoon rain, temple bells, cricket crowds, and percussion via your BYOK AI key + Web Audio DSP.
         </p>
       </div>
+
+      <ProviderSelectorBar
+        capability="sfx"
+        selectedProvider={selectedProvider}
+        selectedModel={selectedModel}
+        onChangeProvider={setSelectedProvider}
+        onChangeModel={setSelectedModel}
+        connections={providerConnections}
+        preferences={providerPreferences}
+        isAuthenticated={isAuthenticated}
+        onOpenConnections={onOpenConnections}
+        onSignIn={onRequireAuth}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
         <div className="xl:col-span-2 space-y-5 sm:space-y-6">
@@ -223,7 +247,7 @@ export function SfxView({
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
               <span className="text-xs text-[#777783] font-mono-tabular">
-                Cost: <span className="text-[#252432] font-medium">3 credits</span> · Original Procedural WAV
+                24kHz Original Procedural WAV · Local Browser Render
               </span>
               <button
                 type="button"

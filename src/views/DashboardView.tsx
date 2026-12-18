@@ -11,13 +11,15 @@ import { useEffect, useState } from 'react';
 import { authFetch } from '../lib/firebase';
 import { formatIndianNumber } from '../lib/i18n';
 import { AnimatedStudioWave } from '../components/AnimatedStudioWave';
-import { CreditUsageAnalytics } from '../components/CreditUsageAnalytics';
+import { ByokUsageDashboard } from '../components/ByokUsageDashboard';
 import { StudioImage } from '../components/StudioImage';
 import {
   VOICE_PRESETS,
   type DashboardPayload,
   type GenerationRecord,
   type NavViewId,
+  type ProviderConnectionSummary,
+  type ProviderPreferences,
 } from '../types/studio';
 import {
   BLOG_POSTS,
@@ -36,6 +38,8 @@ interface DashboardViewProps {
   data: DashboardPayload | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences | null;
   onNavigate: (view: NavViewId) => void;
   onNavigatePath?: (path: string) => void;
   onPlayTrack: (track: ActiveAudioTrack) => void;
@@ -134,6 +138,8 @@ export function DashboardView({
   data,
   isAuthenticated,
   isLoading,
+  providerConnections: propConnections,
+  providerPreferences: propPreferences,
   onNavigate,
   onNavigatePath,
   onPlayTrack,
@@ -144,27 +150,49 @@ export function DashboardView({
   const recentGens = data?.recentGenerations ?? [];
   const recentProjects = data?.recentProjects ?? [];
   const favoriteIds = data?.favoriteVoiceIds ?? [];
-  const [connectedProviders, setConnectedProviders] = useState<
-    Array<{
-      provider: string;
-      connectionStatus: string;
-      maskedKey?: string;
-      lastValidatedAt?: string | null;
-    }>
-  >([]);
+  const [fetchedConnections, setFetchedConnections] = useState<ProviderConnectionSummary[]>([]);
   const [connectionLoading, setConnectionLoading] = useState(false);
   const [connectionLoadFailed, setConnectionLoadFailed] = useState(false);
+
   useEffect(() => {
-    if (!isAuthenticated) { setConnectedProviders([]); return; }
+    if (!isAuthenticated) {
+      setFetchedConnections([]);
+      return;
+    }
+    if (propConnections) {
+      setConnectionLoadFailed(false);
+      return;
+    }
     let alive = true;
     setConnectionLoading(true);
-    void authFetch('/api/settings/provider-connections').then(async (res) => {
-      if (!res.ok) throw new Error('Could not load connection status');
-      const json = await res.json();
-      if (alive) { setConnectedProviders(json.connections ?? []); setConnectionLoadFailed(false); }
-    }).catch(() => { if (alive) { setConnectedProviders([]); setConnectionLoadFailed(true); } }).finally(() => { if (alive) setConnectionLoading(false); });
-    return () => { alive = false; };
-  }, [isAuthenticated]);
+    void authFetch('/api/settings/provider-connections')
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Could not load connection status');
+        const json = await res.json();
+        if (alive) {
+          setFetchedConnections(json.connections ?? []);
+          setConnectionLoadFailed(false);
+        }
+      })
+      .catch(() => {
+        if (alive) {
+          setFetchedConnections([]);
+          setConnectionLoadFailed(true);
+        }
+      })
+      .finally(() => {
+        if (alive) setConnectionLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [isAuthenticated, propConnections]);
+
+  const connectedProviders = propConnections ?? fetchedConnections;
+  const preferences = propPreferences ?? data?.providerPreferences ?? null;
+  const activeHealthyCount = connectedProviders.filter(
+    (c) => c.connectionStatus === 'connected',
+  ).length;
   const favVoices = VOICE_PRESETS.filter((v) => favoriteIds.includes(v.id));
 
   const maxDaily = Math.max(
@@ -261,13 +289,13 @@ export function DashboardView({
         <div className="rounded-2xl bg-white border border-[#ECECF1] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 luxury-shadow">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#B99A70]">
-              Studio Membership
+              Bring Your Own Key (BYOK) Studio
             </p>
             <h2 className="text-base font-medium text-[#252432] mt-1">
-              Sign in to unlock live Gemini speech synthesis and cloud project storage
+              Sign in to connect your OpenAI, Google Gemini, or ElevenLabs API keys
             </h2>
             <p className="text-sm text-[#777783] mt-0.5">
-              Every creator account begins with 1,000 starter credits synced with PostgreSQL.
+              Zero platform credits or subscriptions — keys are envelope-encrypted per account and routed straight to your chosen AI provider.
             </p>
           </div>
           <button
@@ -452,7 +480,20 @@ export function DashboardView({
               {connectedProviders.length} / 3 Connected
             </span>
             <span className="rounded-lg bg-white border border-[#ECECF1] px-2.5 py-1">
-              Preferred: {connectedProviders.find((c) => c.provider === 'gemini') ? 'Google Gemini' : connectedProviders.find((c) => c.provider === 'openai') ? 'OpenAI' : connectedProviders.find((c) => c.provider === 'elevenlabs') ? 'ElevenLabs (speech only)' : 'AUDIOVERSE Managed AI'}
+              Default:{' '}
+              {preferences?.defaultProvider === 'gemini'
+                ? 'Google Gemini'
+                : preferences?.defaultProvider === 'openai'
+                  ? 'OpenAI'
+                  : preferences?.defaultProvider === 'elevenlabs'
+                    ? 'ElevenLabs'
+                    : connectedProviders.find((c) => c.provider === 'gemini')
+                      ? 'Google Gemini'
+                      : connectedProviders.find((c) => c.provider === 'openai')
+                        ? 'OpenAI'
+                        : connectedProviders.find((c) => c.provider === 'elevenlabs')
+                          ? 'ElevenLabs'
+                          : 'BYOK Key Required'}
             </span>
           </div>
         </div>
@@ -463,22 +504,22 @@ export function DashboardView({
               id: 'openai',
               name: 'OpenAI',
               mark: 'AI',
-              capabilities: 'Speech Synthesis (TTS) & Whisper Transcription',
-              description: 'Connect personal OpenAI API key for TTS-1 and Whisper-1 models.',
+              capabilities: 'TTS, Whisper Transcription, Translation & Script Prep',
+              description: 'Connect your OpenAI API key for gpt-4o-mini-tts, tts-1-hd, and whisper-1.',
             },
             {
               id: 'gemini',
               name: 'Google Gemini',
               mark: 'G',
-              capabilities: 'Multilingual Indian Speech, Audio & Sound Design',
-              description: 'Connect Gemini 3.8 TTS and Gemini 4 Hydrogen synthesis quota.',
+              capabilities: 'Indian TTS, Dual-Speaker Dialogue, SFX & Transcription',
+              description: 'Connect your Gemini API key for multilingual speech, sound design, and scripts.',
             },
             {
               id: 'elevenlabs',
               name: 'ElevenLabs',
               mark: '11',
-              capabilities: 'Voice Design Personas & Multilingual Audio Synthesis',
-              description: 'Connect ElevenLabs multilingual v2 and custom studio voices.',
+              capabilities: 'Multilingual v2, Flash v2.5 & Studio Voice Synthesis',
+              description: 'Connect your ElevenLabs API key for expressive speech and voice output.',
             },
           ].map((providerMeta) => {
             const conn = connectedProviders.find((c) => c.provider === providerMeta.id);
@@ -682,23 +723,27 @@ export function DashboardView({
           </p>
         </div>
 
-        <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 luxury-shadow">
+        <button
+          type="button"
+          onClick={() => onNavigate('settings')}
+          className="text-left rounded-2xl bg-white border border-[#ECECF1] hover:border-[#8175C9]/60 p-6 luxury-shadow transition-colors"
+        >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#777783]">
-              Available Credits
+              Connected Providers
             </span>
-            <Sparkles className="w-4 h-4 text-[#B99A70]" strokeWidth={1.5} />
+            <KeyRound className="w-4 h-4 text-[#8175C9]" strokeWidth={1.5} />
           </div>
           <p className="mt-3 text-3xl font-semibold font-mono-tabular text-[#252432] tracking-tight">
-            {isLoading
-              ? '—'
-              : formatIndianNumber(data?.user.creditsBalance ?? (isAuthenticated ? 0 : 1000))}
+            {isLoading ? '—' : `${activeHealthyCount} / 3`}
           </p>
           <p className="mt-1.5 text-xs text-[#777783]">
-            Plan: <span className="text-[#252432] font-medium">{data?.user.planTier ?? 'FREE'}</span> ·{' '}
-            <span className="font-mono-tabular">{formatIndianNumber(stats?.creditsUsedLast7Days ?? 0)}</span> used (7d)
+            <span className="font-mono-tabular text-[#252432] font-medium">
+              {formatIndianNumber(stats?.totalByokRequests ?? 0)}
+            </span>{' '}
+            BYOK API calls logged · Manage keys
           </p>
-        </div>
+        </button>
 
         <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 luxury-shadow">
           <div className="flex items-center justify-between">
@@ -841,15 +886,15 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* Credit Usage Analytics Section */}
+      {/* BYOK Usage Telemetry Section */}
       <section className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#8175C9]">
-              Studio Credit Telemetry
+              Bring Your Own Key Telemetry
             </p>
             <h2 className="text-2xl font-semibold text-[#252432] tracking-[-0.02em] mt-1">
-              Credit Usage Analytics
+              BYOK API Usage Analytics
             </h2>
           </div>
           <button
@@ -857,36 +902,17 @@ export function DashboardView({
             onClick={() => onNavigate('credits_usage')}
             className="text-xs font-medium text-[#8175C9] hover:text-[#6E62B6] flex items-center gap-1 self-start sm:self-auto"
           >
-            <span>Open Full Credit Ledger</span>
+            <span>Open Full API Usage Log</span>
             <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.6} />
           </button>
         </div>
 
-        {isAuthenticated && data ? (
-          <CreditUsageAnalytics
-            availableCredits={data.user.creditsBalance}
-            planTier={data.user.planTier}
-            onNavigate={onNavigate}
-          />
-        ) : (
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-5 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 luxury-shadow">
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-[#252432]">
-                Sign in to track live AI credit analytics
-              </p>
-              <p className="text-xs text-[#777783]">
-                Inspect daily, weekly, and yearly credit consumption alongside your 7-category studio breakdown.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onSignIn}
-              className="min-h-[44px] sm:min-h-0 px-5 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white shrink-0"
-            >
-              Sign in with Google
-            </button>
-          </div>
-        )}
+        <ByokUsageDashboard
+          isAuthenticated={isAuthenticated}
+          onSignIn={onSignIn}
+          onOpenConnections={() => onNavigate('settings')}
+          compact
+        />
       </section>
 
       {/* Recent Projects & Generation History */}
@@ -981,7 +1007,7 @@ export function DashboardView({
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-[#252432] truncate">{g.title}</p>
                       <p className="text-xs text-[#777783] font-mono-tabular">
-                        {g.type.toUpperCase()} · {g.durationSec}s · {g.creditsUsed} cr
+                        {g.type.toUpperCase()} · {g.durationSec}s · {g.language}
                       </p>
                     </div>
                   </div>

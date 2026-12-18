@@ -1,16 +1,16 @@
-import { AudioLines, Sparkles, X } from 'lucide-react';
-import { formatIndianNumber, NAV_LABELS } from '../lib/i18n';
+import { AudioLines, KeyRound, ShieldCheck, X } from 'lucide-react';
+import { NAV_LABELS } from '../lib/i18n';
 import { NAV_GROUPS } from '../lib/navigation';
 import { PWAInstallButton } from './PWAInstallButton';
-import type { NavViewId, PlanTier, UiLocale } from '../types/studio';
+import type { NavViewId, UiLocale } from '../types/studio';
 
 interface SidebarDrawerProps {
   desktopOpen: boolean;
   mobileOpen: boolean;
   activeView: NavViewId;
   uiLocale: UiLocale;
-  creditsBalance: number | null;
-  planTier: PlanTier;
+  connectedProvidersCount: number;
+  attentionProvidersCount: number;
   isAuthenticated: boolean;
   onSelectView: (view: NavViewId) => void;
   onCloseDesktop: () => void;
@@ -23,8 +23,8 @@ export function SidebarDrawer({
   mobileOpen,
   activeView,
   uiLocale,
-  creditsBalance,
-  planTier,
+  connectedProvidersCount,
+  attentionProvidersCount,
   isAuthenticated,
   onSelectView,
   onCloseDesktop,
@@ -35,7 +35,6 @@ export function SidebarDrawer({
 
   const renderSidebarBody = (isMobile: boolean) => (
     <div className="flex flex-col h-full w-full bg-white border-r border-[#ECECF1]">
-      {/* Brand + Close Button */}
       <div className="h-16 px-5 flex items-center justify-between border-b border-[#ECECF1] shrink-0">
         <button
           type="button"
@@ -64,7 +63,6 @@ export function SidebarDrawer({
         </button>
       </div>
 
-      {/* Grouped Navigation Sections */}
       <nav
         className="flex-1 px-3 py-4 space-y-6 overflow-y-auto overscroll-contain"
         aria-label="AUDIOVERSE AI studio navigation"
@@ -106,7 +104,6 @@ export function SidebarDrawer({
         ))}
       </nav>
 
-      {/* Bottom Credits, Install & Upgrade Card */}
       <div className="p-4 border-t border-[#ECECF1] bg-[#FAFAFC] shrink-0 space-y-2.5 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <PWAInstallButton />
 
@@ -114,33 +111,40 @@ export function SidebarDrawer({
           <div className="rounded-xl bg-white border border-[#ECECF1] p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
               <span className="text-[#777783] flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#8175C9]" strokeWidth={1.6} />
-                Available Credits
+                {connectedProvidersCount > 0 ? (
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#1E7A4E]" strokeWidth={1.6} />
+                ) : (
+                  <KeyRound className="w-3.5 h-3.5 text-[#8175C9]" strokeWidth={1.6} />
+                )}
+                BYOK Keys
               </span>
               <span className="font-mono-tabular font-semibold text-[#252432]">
-                {formatIndianNumber(creditsBalance ?? 1000)}
+                {connectedProvidersCount} / 3
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-[#777783]">
-              <span>Current Plan</span>
-              <span className="font-semibold text-[#B99A70]">{planTier}</span>
-            </div>
+            <p className="text-[11px] text-[#777783]">
+              {attentionProvidersCount > 0
+                ? `${attentionProvidersCount} key requires attention`
+                : connectedProvidersCount > 0
+                  ? 'Direct billing to your AI account'
+                  : 'Connect Gemini, OpenAI, or ElevenLabs'}
+            </p>
             <button
               type="button"
               onClick={() => {
-                onSelectView('subscription');
+                onSelectView('settings');
                 if (isMobile) onCloseMobile();
               }}
               className="w-full min-h-[40px] py-2 px-3 rounded-lg bg-[#F0EDFA] hover:bg-[#8175C9] text-[#8175C9] hover:text-white text-xs font-medium transition-colors"
             >
-              {planTier === 'FREE' ? 'Explore Pro Plans (INR)' : 'Manage Subscription'}
+              Manage AI Keys
             </button>
           </div>
         ) : (
           <div className="rounded-xl bg-white border border-[#ECECF1] p-3.5 space-y-2.5">
-            <p className="text-xs font-medium text-[#252432]">Start with 1,000 Credits</p>
+            <p className="text-xs font-medium text-[#252432]">Bring Your Own AI Keys</p>
             <p className="text-[11px] text-[#777783] leading-relaxed">
-              Sign in with Google to sync cloud projects, voices, and real Gemini synthesis.
+              Sign in with Google to encrypt your OpenAI, Gemini, or ElevenLabs keys and sync projects.
             </p>
             <button
               type="button"
@@ -160,7 +164,6 @@ export function SidebarDrawer({
 
   return (
     <>
-      {/* Desktop Collapsible Sidebar (280px open -> 0px closed) */}
       <aside
         id="audioverse-sidebar"
         aria-hidden={!desktopOpen}
@@ -173,7 +176,6 @@ export function SidebarDrawer({
         {renderSidebarBody(false)}
       </aside>
 
-      {/* Mobile & Tablet Full-Height Slide-In Drawer */}
       <div
         role="dialog"
         aria-modal={mobileOpen ? 'true' : undefined}
@@ -200,4 +202,3 @@ export function SidebarDrawer({
     </>
   );
 }
-

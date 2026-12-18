@@ -21,6 +21,20 @@ interface HistoryViewProps {
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
 }
 
+function getProviderLabel(g: GenerationRecord): string {
+  try {
+    const parsed = JSON.parse(g.metadataJson || '{}') as Record<string, unknown>;
+    const provider = typeof parsed.provider === 'string' ? parsed.provider : '';
+    const model = typeof parsed.model === 'string' ? parsed.model : '';
+    if (provider && model) return `${provider} · ${model}`;
+    if (provider) return provider;
+    if (typeof parsed.engine === 'string') return parsed.engine;
+  } catch {
+    // ignore malformed metadata
+  }
+  return g.language || 'WAV Audio';
+}
+
 export function HistoryView({
   generations,
   projects,
@@ -156,7 +170,7 @@ export function HistoryView({
                       <p className="text-xs text-[#777783] line-clamp-1 mt-0.5">{g.prompt}</p>
                       <p className="text-[11px] font-mono-tabular text-[#777783] mt-1">
                         {g.type.toUpperCase()} · {g.voiceName || g.category || 'Studio'} ·{' '}
-                        {g.durationSec.toFixed(1)}s · {g.creditsUsed} cr
+                        {g.durationSec.toFixed(1)}s · {getProviderLabel(g)}
                       </p>
                     </div>
                   </div>
@@ -228,7 +242,7 @@ export function HistoryView({
                     <th className="py-3.5 px-4 font-medium">Engine</th>
                     <th className="py-3.5 px-4 font-medium">Project</th>
                     <th className="py-3.5 px-4 font-medium text-right">Duration</th>
-                    <th className="py-3.5 px-4 font-medium text-right">Credits</th>
+                    <th className="py-3.5 px-4 font-medium text-right">Provider / Model</th>
                     <th className="py-3.5 px-5 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
@@ -280,8 +294,8 @@ export function HistoryView({
                       <td className="py-3.5 px-4 text-right font-mono-tabular text-xs text-[#252432]">
                         {g.durationSec.toFixed(1)}s
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono-tabular text-xs text-[#777783]">
-                        {g.creditsUsed}
+                      <td className="py-3.5 px-4 text-right font-mono-tabular text-xs text-[#777783] whitespace-nowrap">
+                        {getProviderLabel(g)}
                       </td>
                       <td className="py-3.5 px-5">
                         <div className="flex items-center justify-end gap-1.5">

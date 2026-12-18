@@ -13,11 +13,15 @@ import {
 } from '../lib/audio-dsp';
 import { LuxuryAudioPlayer } from '../components/LuxuryAudioPlayer';
 import type { ActiveAudioTrack } from '../components/MiniPlayerBar';
+import { ProviderSelectorBar } from '../components/ProviderSelectorBar';
 import {
   LANGUAGES,
   VOICE_PRESETS,
   type GenerationRecord,
   type ProjectRecord,
+  type ProviderConnectionSummary,
+  type ProviderId,
+  type ProviderPreferences,
   type SfxSynthesisRecipe,
 } from '../types/studio';
 
@@ -25,7 +29,9 @@ interface DevotionalStudioViewProps {
   isAuthenticated: boolean;
   projects: ProjectRecord[];
   initialScript?: string;
-  onCreditsUpdated: (balance: number) => void;
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences;
+  onOpenConnections?: () => void;
   onGenerationCreated: (gen: GenerationRecord) => void;
   onOpenInEditor: (track: ActiveAudioTrack) => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -48,12 +54,16 @@ export function DevotionalStudioView({
   isAuthenticated,
   projects,
   initialScript,
-  onCreditsUpdated,
+  providerConnections = [],
+  providerPreferences,
+  onOpenConnections = () => {},
   onGenerationCreated,
   onOpenInEditor,
   onToast,
   onRequireAuth,
 }: DevotionalStudioViewProps) {
+  const [selectedProvider, setSelectedProvider] = useState<ProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [devMode, setDevMode] = useState('shloka');
   const [language, setLanguage] = useState('sa-IN');
   const [voice, setVoice] = useState('Kore');
@@ -90,6 +100,7 @@ export function DevotionalStudioView({
           targetLanguage: language,
           action: 'draft',
           context: `Compose a brief, respectful, original ${modeObj?.label ?? 'devotional'} piece (3-4 sentences).`,
+          provider: selectedProvider && selectedProvider !== 'elevenlabs' ? selectedProvider : undefined,
         }),
       });
       const json = await res.json();
@@ -123,11 +134,12 @@ export function DevotionalStudioView({
           projectId: projectId ? Number(projectId) : null,
           useVoiceDesignModel: true,
           analyticsCategory: 'Indian Voice Studio',
+          provider: selectedProvider || undefined,
+          model: selectedModel || undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Generation failed.');
-      onCreditsUpdated(json.creditsBalance);
       onGenerationCreated(json.generation);
       setAudioBase64(json.generation.audioBase64);
       setDurationSec(json.generation.durationSec);
@@ -154,11 +166,11 @@ export function DevotionalStudioView({
             'Resonant brass Indian temple bell chime with gentle tanpura drone ambience and serene courtyard decay',
           category: 'Temple Bells',
           durationSec: 5,
+          provider: selectedProvider && selectedProvider !== 'elevenlabs' ? selectedProvider : undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Temple ambience synthesis failed.');
-      onCreditsUpdated(json.creditsBalance);
       const rendered = await renderSfxRecipeToWav(json.recipe as SfxSynthesisRecipe);
       setAudioBase64(rendered.audioBase64);
       setDurationSec(rendered.durationSec);
@@ -182,7 +194,7 @@ export function DevotionalStudioView({
     setAudioBase64(res.audioBase64);
     setDurationSec(res.durationSec);
     setAudioTitle('Tanpura & Bansuri Meditation Bed');
-    onToast('info', 'Procedural Tanpura & Bansuri meditation bed rendered (0 credits).');
+    onToast('info', 'Procedural Tanpura & Bansuri meditation bed rendered locally.');
   };
 
   return (
@@ -198,6 +210,19 @@ export function DevotionalStudioView({
           Create meditative chants, Sanskrit shloka narration, bhajan verses, spiritual stories, and serene temple ambience.
         </p>
       </div>
+
+      <ProviderSelectorBar
+        capability="tts"
+        selectedProvider={selectedProvider}
+        selectedModel={selectedModel}
+        onChangeProvider={setSelectedProvider}
+        onChangeModel={setSelectedModel}
+        connections={providerConnections}
+        preferences={providerPreferences}
+        isAuthenticated={isAuthenticated}
+        onOpenConnections={onOpenConnections}
+        onSignIn={onRequireAuth}
+      />
 
       {/* Scripture Authenticity Notice */}
       <div className="rounded-2xl bg-white border border-[#B99A70]/40 p-5 flex items-start gap-3.5 luxury-shadow">
@@ -270,7 +295,7 @@ export function DevotionalStudioView({
                   ) : (
                     <Bell className="w-3.5 h-3.5 text-[#B99A70]" strokeWidth={1.6} />
                   )}
-                  <span>Temple Bell SFX (3 cr)</span>
+                  <span>Temple Bell SFX</span>
                 </button>
                 <button
                   type="button"

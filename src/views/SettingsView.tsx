@@ -3,11 +3,10 @@ import {
   Activity,
   BarChart3,
   Check,
-  CreditCard,
   ExternalLink,
-  FileText,
   Globe,
   Info,
+  KeyRound,
   Loader2,
   SearchCheck,
   Shield,
@@ -17,7 +16,6 @@ import { authFetch } from '../lib/firebase';
 import { formatIndianDate, formatIndianNumber, UI_LOCALE_OPTIONS } from '../lib/i18n';
 import {
   LANGUAGES,
-  type CreditTransactionRecord,
   type UiLocale,
   type UserProfile,
 } from '../types/studio';
@@ -26,10 +24,11 @@ import { ProviderConnectionsCenter } from './settings/ProviderConnectionsCenter'
 interface SettingsViewProps {
   isAuthenticated: boolean;
   user: UserProfile | null;
-  transactions: CreditTransactionRecord[];
+  connectedProvidersCount?: number;
   uiLocale: UiLocale;
   onChangeUiLocale: (locale: UiLocale) => void;
   onRefreshDashboard: () => Promise<void>;
+  onConnectionsUpdated?: () => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
   onSignIn: () => void;
 }
@@ -41,11 +40,10 @@ interface AdminOverviewPayload {
     userId: number;
     type: string;
     title: string;
-    creditsUsed: number;
     durationSec: number;
     createdAt: string;
   }>;
-  totals: { totalGenerations: number; totalCreditsUsed: number };
+  totals: { totalGenerations: number; totalByokRequests: number };
   conversions?: {
     totals: {
       registrations: number;
@@ -60,7 +58,6 @@ interface AdminOverviewPayload {
       eventType: string;
       toolId: string;
       language: string;
-      creditsUsed: number;
       sourcePath: string;
       createdAt: string;
     }>;
@@ -76,41 +73,38 @@ interface AdminOverviewPayload {
   };
 }
 
-const PLANS = [
+const BYOK_TIERS = [
   {
-    tier: 'FREE',
-    audience: 'For individual creators & students',
-    price: '₹0 / month',
-    credits: '1,000 welcome credits',
-    features: [
-      '14 Indian languages + Indian English TTS',
-      'Odia & Devotional Audio Studios',
-      'Web Audio Indian SFX synthesizer',
-      'Multi-track WAV editor & export',
+    title: 'Direct Provider Billing (BYOK)',
+    subtitle: 'OpenAI · Google Gemini · ElevenLabs',
+    badge: 'Active Model',
+    points: [
+      'Zero AUDIOVERSE AI markup, tokens, or credit packs',
+      'Every creator uses their own verified provider API keys',
+      'Real-time usage counters logged per provider & model',
+      'Fail-closed envelope encryption protects every key at rest',
     ],
   },
   {
-    tier: 'PRO',
-    audience: 'For YouTubers, podcasters & educators',
-    price: '₹999 / month',
-    credits: '10,000 monthly credits',
-    features: [
-      'All regional voices + Voice Design personas',
-      'Dual-speaker Hindi/Regional dialogues',
-      'Priority processing & GST-ready invoices',
-      'UPI / Razorpay billing support (Preview)',
+    title: 'Offline Web Audio DSP Suite',
+    subtitle: 'Included at ₹0 · Runs Locally in Browser',
+    badge: 'Zero API Cost',
+    points: [
+      'Multi-Track Editor with fades, trim & lossless WAV export',
+      'Speech Enhancer, Noise Remover, Voice Changer & Isolator',
+      'Audio Merger & WAV/WebM Converter with zero server egress',
+      'Procedural Hindustani & Carnatic Raga stems synthesis',
     ],
   },
   {
-    tier: 'ENTERPRISE',
-    audience: 'For media houses, agencies & EdTech',
-    price: 'Custom ₹ / year',
-    credits: 'Custom monthly allocation',
-    features: [
-      'Team seats & role permissions',
-      'Consent-verified voice cloning workflow',
-      'Dedicated provider fallback & SLA',
-      'GSTIN invoicing & compliance audit logs',
+    title: 'Workspace Hosting & Compliance',
+    subtitle: 'PostgreSQL + Firebase Identity',
+    badge: 'BYOK Standard',
+    points: [
+      'Cloud project library & 24kHz WAV generation history',
+      'Deterministic 5-step routing & explicit error transparency',
+      'Automatic key rotation & strict user-isolated decryption',
+      '14 Indian languages with Unicode grapheme telemetry',
     ],
   },
 ];
@@ -118,17 +112,18 @@ const PLANS = [
 export function SettingsView({
   isAuthenticated,
   user,
-  transactions,
+  connectedProvidersCount = 0,
   uiLocale,
   onChangeUiLocale,
-  onRefreshDashboard,
+  onConnectionsUpdated,
   onToast,
   onSignIn,
 }: SettingsViewProps) {
-  const [activeTab, setActiveTab] = useState<'account' | 'plans' | 'providers' | 'admin'>('providers');
+  const [activeTab, setActiveTab] = useState<'account' | 'architecture' | 'providers' | 'admin'>(
+    'providers',
+  );
   const [adminData, setAdminData] = useState<AdminOverviewPayload | null>(null);
   const [loadingAdmin, setLoadingAdmin] = useState(false);
-  const [creditDeltaByUser, setCreditDeltaByUser] = useState<Record<number, string>>({});
 
   const isAdmin = user?.role === 'admin';
 
@@ -152,31 +147,6 @@ export function SettingsView({
     }
   };
 
-  const handleAdjustCredits = async (targetUserId: number) => {
-    const raw = creditDeltaByUser[targetUserId] ?? '100';
-    const delta = Number(raw);
-    if (!Number.isInteger(delta) || delta === 0) {
-      onToast('error', 'Enter a non-zero integer credit adjustment.');
-      return;
-    }
-    try {
-      const res = await authFetch('/api/admin/credits', {
-        method: 'POST',
-        body: JSON.stringify({
-          targetUserId,
-          delta,
-          reason: 'Admin studio credit adjustment',
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Credit adjustment failed.');
-      onToast('success', `Updated balance to ${formatIndianNumber(json.user.creditsBalance)} credits.`);
-      await Promise.all([loadAdmin(), onRefreshDashboard()]);
-    } catch (err: unknown) {
-      onToast('error', err instanceof Error ? err.message : 'Adjustment failed.');
-    }
-  };
-
   return (
     <div className="space-y-8">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
@@ -188,20 +158,22 @@ export function SettingsView({
             Settings
           </h1>
           <p className="text-sm text-[#777783] mt-1">
-            Regional UI language, INR plans, Razorpay/UPI preview, AI provider verification, and admin controls.
+            Bring-your-own-key API vault, deterministic routing, regional UI locale, and admin controls.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white border border-[#ECECF1] self-start max-w-full luxury-shadow">
           {[
+            { id: 'providers', label: 'AI Providers & Routing' },
             { id: 'account', label: 'Account & Locale' },
-            { id: 'plans', label: 'INR Plans & GST' },
-            { id: 'providers', label: 'AI Providers' },
+            { id: 'architecture', label: 'BYOK Workspace' },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id as 'account' | 'plans' | 'providers')}
+              onClick={() =>
+                setActiveTab(tab.id as 'account' | 'architecture' | 'providers')
+              }
               className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                 activeTab === tab.id
                   ? 'bg-[#8175C9] text-white'
@@ -262,7 +234,7 @@ export function SettingsView({
                 <div>
                   <h2 className="text-base font-semibold text-[#252432]">Not Signed In</h2>
                   <p className="text-sm text-[#777783] mt-1">
-                    Sign in with Google to view your server-verified credit balance and transaction history.
+                    Sign in with Google to manage your encrypted BYOK keys and cloud studio workspace.
                   </p>
                 </div>
                 <button
@@ -284,17 +256,17 @@ export function SettingsView({
                 </div>
                 <div>
                   <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783]">
-                    Current Tier
+                    Workspace Mode
                   </p>
-                  <p className="text-sm font-semibold text-[#252432] mt-1.5">{user.planTier}</p>
+                  <p className="text-sm font-semibold text-[#252432] mt-1.5">Customer BYOK</p>
                   <p className="text-xs text-[#777783]">Role: {user.role}</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#777783]">
-                    Server-Verified Balance
+                    Connected AI Keys
                   </p>
                   <p className="text-xl font-semibold font-mono-tabular text-[#252432] mt-1">
-                    {formatIndianNumber(user.creditsBalance)} credits
+                    {connectedProvidersCount} / 3 providers
                   </p>
                 </div>
                 <div>
@@ -308,138 +280,50 @@ export function SettingsView({
               </div>
             )}
           </div>
-
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
-            <h2 className="text-base font-semibold text-[#252432]">Credit Transaction Ledger</h2>
-            {transactions.length === 0 ? (
-              <p className="text-sm text-[#777783]">No credit transactions recorded yet.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-[#ECECF1] text-[11px] uppercase tracking-[0.06em] text-[#777783]">
-                      <th className="py-2.5 px-3 font-medium">Activity</th>
-                      <th className="py-2.5 px-3 font-medium text-right">Change</th>
-                      <th className="py-2.5 px-3 font-medium text-right">Balance After</th>
-                      <th className="py-2.5 px-3 font-medium text-right">Date (IST)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ECECF1]">
-                    {transactions.map((tx) => (
-                      <tr key={tx.id}>
-                        <td className="py-3 px-3 text-[#252432]">{tx.reason}</td>
-                        <td
-                          className={`py-3 px-3 text-right font-mono-tabular font-medium ${
-                            tx.amount >= 0 ? 'text-[#389B75]' : 'text-[#777783]'
-                          }`}
-                        >
-                          {tx.amount >= 0
-                            ? `+${formatIndianNumber(tx.amount)}`
-                            : formatIndianNumber(tx.amount)}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono-tabular text-[#252432]">
-                          {formatIndianNumber(tx.balanceAfter)}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono-tabular text-xs text-[#777783]">
-                          {formatIndianDate(tx.createdAt)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
         </div>
       )}
 
-      {activeTab === 'plans' && (
+      {activeTab === 'architecture' && (
         <div className="space-y-6">
-          <div className="rounded-2xl bg-white border border-[#B99A70]/40 p-5 flex items-start gap-3.5 luxury-shadow">
-            <CreditCard className="w-5 h-5 text-[#B99A70] shrink-0 mt-0.5" strokeWidth={1.6} />
+          <div className="rounded-2xl bg-white border border-[#ECECF1] p-5 flex items-start gap-3.5 luxury-shadow">
+            <KeyRound className="w-5 h-5 text-[#8175C9] shrink-0 mt-0.5" strokeWidth={1.6} />
             <div className="space-y-1">
               <p className="text-sm font-medium text-[#252432]">
-                INR Plans, Razorpay / UPI & GST Billing — Read-Only Preview
+                100% Customer-Owned Bring Your Own Key (BYOK) Architecture
               </p>
               <p className="text-xs text-[#777783] leading-relaxed">
-                Live Razorpay & UPI payment gateway checkout is disabled in this preview. Below are the India-focused INR (₹) subscription tiers and sample GST-compliant invoice breakdown.
+                AUDIOVERSE AI does not sell platform AI credits or hold managed provider keys. You connect your own OpenAI, Google Gemini, or ElevenLabs API keys directly and retain full control over provider selection, billing, and usage quotas.
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {PLANS.map((plan) => {
-              const isCurrent = (user?.planTier ?? 'FREE') === plan.tier;
-              return (
-                <div
-                  key={plan.tier}
-                  className={`rounded-2xl bg-white border p-4 sm:p-6 flex flex-col justify-between gap-5 luxury-shadow ${
-                    isCurrent ? 'border-[#8175C9]' : 'border-[#ECECF1]'
-                  }`}
-                >
-                  <div className="space-y-3">
+            {BYOK_TIERS.map((card) => (
+              <div
+                key={card.title}
+                className="rounded-2xl bg-white border border-[#ECECF1] p-5 flex flex-col justify-between gap-4 luxury-shadow"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-lg font-semibold text-[#252432]">{plan.tier}</h3>
-                        {isCurrent && (
-                          <span className="text-xs font-medium text-[#8175C9]">Active Plan</span>
-                        )}
-                      </div>
-                      <p className="text-xs text-[#777783] mt-0.5">{plan.audience}</p>
+                      <h3 className="text-base font-semibold text-[#252432]">{card.title}</h3>
+                      <p className="text-xs text-[#777783] mt-0.5">{card.subtitle}</p>
                     </div>
-                    <div>
-                      <p className="text-2xl font-semibold font-mono-tabular text-[#252432]">
-                        {plan.price}
-                      </p>
-                      <p className="text-xs text-[#8175C9] font-mono-tabular font-medium mt-1">
-                        {plan.credits}
-                      </p>
-                    </div>
-                    <ul className="space-y-2 pt-3 border-t border-[#ECECF1]">
-                      {plan.features.map((feat) => (
-                        <li key={feat} className="flex items-start gap-2 text-xs text-[#252432]">
-                          <Check className="w-3.5 h-3.5 text-[#389B75] shrink-0 mt-0.5" strokeWidth={2} />
-                          <span>{feat}</span>
-                        </li>
-                      ))}
-                    </ul>
+                    <span className="shrink-0 rounded-full bg-[#F0EDFA] px-2.5 py-0.5 text-[10px] font-semibold text-[#8175C9]">
+                      {card.badge}
+                    </span>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled
-                    className="w-full py-2.5 rounded-xl bg-[#F8F8FB] border border-[#ECECF1] text-xs font-medium text-[#777783] cursor-not-allowed"
-                  >
-                    {isCurrent ? 'Current Plan' : 'Razorpay / UPI Preview Only'}
-                  </button>
+                  <ul className="space-y-2 pt-3 border-t border-[#ECECF1]">
+                    {card.points.map((pt) => (
+                      <li key={pt} className="flex items-start gap-2 text-xs text-[#252432]">
+                        <Check className="w-3.5 h-3.5 text-[#389B75] shrink-0 mt-0.5" strokeWidth={2} />
+                        <span>{pt}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              );
-            })}
-          </div>
-
-          <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-3 luxury-shadow">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#252432]">
-              <FileText className="w-4 h-4 text-[#B99A70]" strokeWidth={1.6} />
-              <span>GST-Ready Invoice Format (Pro Plan Sample)</span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs pt-3 border-t border-[#ECECF1]">
-              <div>
-                <p className="text-[#777783]">Base Subscription</p>
-                <p className="font-mono-tabular text-[#252432] mt-1 font-medium">₹846.61</p>
               </div>
-              <div>
-                <p className="text-[#777783]">IGST / CGST+SGST (18%)</p>
-                <p className="font-mono-tabular text-[#252432] mt-1 font-medium">₹152.39</p>
-              </div>
-              <div>
-                <p className="text-[#777783]">Total Payable (INR)</p>
-                <p className="font-mono-tabular text-[#252432] font-semibold mt-1">₹999.00</p>
-              </div>
-              <div>
-                <p className="text-[#777783]">Supported Rails (Preview)</p>
-                <p className="text-[#252432] mt-1">UPI · Cards · NetBanking (Razorpay)</p>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       )}
@@ -450,13 +334,14 @@ export function SettingsView({
             isAuthenticated={isAuthenticated}
             onToast={onToast}
             onSignIn={onSignIn}
+            onConnectionsUpdated={onConnectionsUpdated}
           />
           <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
             <h2 className="text-base font-semibold text-[#252432]">
-              AI Provider Comparison & Language Fallback Matrix
+              Indian Language Script Support Matrix
             </h2>
             <p className="text-xs text-[#777783] leading-relaxed">
-              AUDIOVERSE AI routes speech through Gemini 3.8 TTS with automatic phonetic fallback for regional Indian locales when needed, and powers Indian sound effects via Gemini 4 Hydrogen + Web Audio DSP.
+              Every generation uses your selected or routed BYOK provider with native Unicode grapheme counting and deterministic error reporting — zero silent fallback across providers.
             </p>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
@@ -465,7 +350,7 @@ export function SettingsView({
                     <th className="py-2.5 px-3 font-medium">Language</th>
                     <th className="py-2.5 px-3 font-medium">Native Script</th>
                     <th className="py-2.5 px-3 font-medium">Region</th>
-                    <th className="py-2.5 px-3 font-medium">Provider Status</th>
+                    <th className="py-2.5 px-3 font-medium">Locale Routing</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECECF1] text-xs">
@@ -526,11 +411,11 @@ export function SettingsView({
                 </div>
                 <div className="rounded-2xl bg-white border border-[#ECECF1] p-5 luxury-shadow">
                   <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.06em] text-[#777783]">
-                    <span>Total Credits Consumed</span>
+                    <span>Total BYOK Requests</span>
                     <Info className="w-4 h-4 text-[#B99A70]" strokeWidth={1.6} />
                   </div>
                   <p className="text-2xl font-semibold font-mono-tabular text-[#252432] mt-2">
-                    {formatIndianNumber(adminData.totals.totalCreditsUsed)}
+                    {formatIndianNumber(adminData.totals.totalByokRequests)}
                   </p>
                 </div>
               </div>
@@ -727,15 +612,14 @@ export function SettingsView({
               </div>
 
               <div className="rounded-2xl bg-white border border-[#ECECF1] p-4 sm:p-6 space-y-4 luxury-shadow">
-                <h2 className="text-base font-semibold text-[#252432]">User & Credit Management</h2>
+                <h2 className="text-base font-semibold text-[#252432]">Registered Creators</h2>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-sm">
                     <thead>
                       <tr className="border-b border-[#ECECF1] text-[11px] uppercase tracking-[0.06em] text-[#777783]">
                         <th className="py-2.5 px-3 font-medium">User</th>
-                        <th className="py-2.5 px-3 font-medium">Plan</th>
-                        <th className="py-2.5 px-3 font-medium text-right">Credits</th>
-                        <th className="py-2.5 px-3 font-medium text-right">Adjust Balance</th>
+                        <th className="py-2.5 px-3 font-medium">Role</th>
+                        <th className="py-2.5 px-3 font-medium text-right">Joined (IST)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#ECECF1]">
@@ -745,33 +629,9 @@ export function SettingsView({
                             <p className="font-medium text-[#252432]">{u.displayName}</p>
                             <p className="text-xs text-[#777783]">{u.email}</p>
                           </td>
-                          <td className="py-3 px-3 text-xs text-[#777783]">
-                            {u.planTier} · {u.role}
-                          </td>
-                          <td className="py-3 px-3 text-right font-mono-tabular text-[#252432]">
-                            {formatIndianNumber(u.creditsBalance)}
-                          </td>
-                          <td className="py-3 px-3">
-                            <div className="flex items-center justify-end gap-2">
-                              <input
-                                type="number"
-                                value={creditDeltaByUser[u.id] ?? '100'}
-                                onChange={(e) =>
-                                  setCreditDeltaByUser((prev) => ({
-                                    ...prev,
-                                    [u.id]: e.target.value,
-                                  }))
-                                }
-                                className="w-24 rounded-lg bg-[#F8F8FB] border border-[#ECECF1] px-2.5 py-1.5 text-xs font-mono-tabular text-[#252432] text-right"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleAdjustCredits(u.id)}
-                                className="px-3.5 py-1.5 rounded-lg bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white"
-                              >
-                                Apply
-                              </button>
-                            </div>
+                          <td className="py-3 px-3 text-xs text-[#777783]">{u.role}</td>
+                          <td className="py-3 px-3 text-right font-mono-tabular text-xs text-[#777783]">
+                            {formatIndianDate(u.createdAt)}
                           </td>
                         </tr>
                       ))}

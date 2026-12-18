@@ -1,24 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
   Check,
   ChevronDown,
   CreditCard,
   Gauge,
+  KeyRound,
   LogIn,
   LogOut,
   MoreVertical,
   Search,
   Settings,
-  Sparkles,
+  ShieldCheck,
   User,
   X,
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { formatIndianNumber, NAV_LABELS } from '../lib/i18n';
+import { NAV_LABELS } from '../lib/i18n';
 import { ALL_NAV_ITEMS, getNavItemById } from '../lib/navigation';
 import { PWAInstallButton } from './PWAInstallButton';
-import type { GenerationRecord, NavViewId, ProjectRecord, UiLocale, UserProfile } from '../types/studio';
+import type {
+  GenerationRecord,
+  NavViewId,
+  ProjectRecord,
+  ProviderConnectionSummary,
+  UiLocale,
+  UserProfile,
+} from '../types/studio';
 
 interface StudioHeaderProps {
   activeView: NavViewId;
@@ -28,6 +37,7 @@ interface StudioHeaderProps {
   firebaseUser: FirebaseUser | null;
   authReady: boolean;
   userProfile: UserProfile | null;
+  providerConnections: ProviderConnectionSummary[];
   recentGenerations: GenerationRecord[];
   recentProjects: ProjectRecord[];
   onToggleSidebar: () => void;
@@ -44,6 +54,7 @@ export function StudioHeader({
   firebaseUser,
   authReady,
   userProfile,
+  providerConnections,
   recentGenerations,
   recentProjects,
   onToggleSidebar,
@@ -64,6 +75,9 @@ export function StudioHeader({
   const labels = NAV_LABELS[uiLocale] ?? NAV_LABELS.en;
   const activeNav = getNavItemById(activeView);
   const activeLabel = labels[activeView] ?? activeView;
+
+  const connectedCount = providerConnections.filter((c) => c.connectionStatus === 'connected').length;
+  const attentionCount = providerConnections.filter((c) => c.connectionStatus === 'attention').length;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -117,24 +131,32 @@ export function StudioHeader({
     ...(userProfile
       ? [
           {
-            id: 'credits',
-            title: `${formatIndianNumber(userProfile.creditsBalance)} studio credits available`,
-            detail: `Active tier: ${userProfile.planTier} · Synced with PostgreSQL`,
-            target: 'credits_usage' as NavViewId,
+            id: 'byok-status',
+            title:
+              attentionCount > 0
+                ? `${attentionCount} API connection needs attention`
+                : connectedCount > 0
+                  ? `${connectedCount} BYOK AI provider${connectedCount > 1 ? 's' : ''} connected`
+                  : 'Connect an API key to start generating',
+            detail:
+              connectedCount > 0
+                ? 'Routing exclusively through your personal encrypted API keys.'
+                : 'Add OpenAI, Google Gemini, or ElevenLabs in AI Connections.',
+            target: 'settings' as NavViewId,
           },
         ]
       : [
           {
-            id: 'welcome',
-            title: '1,000 starter credits ready on sign-in',
-            detail: 'Unlock Gemini multilingual TTS, transcription & cloud history.',
-            target: 'dashboard' as NavViewId,
+            id: 'welcome-byok',
+            title: 'Bring Your Own Key (BYOK) Studio Ready',
+            detail: 'Sign in with Google and connect Gemini, OpenAI, or ElevenLabs keys.',
+            target: 'settings' as NavViewId,
           },
         ]),
     ...recentGenerations.slice(0, 2).map((g) => ({
       id: `gen-${g.id}`,
       title: `Rendered "${g.title}"`,
-      detail: `${g.type.toUpperCase()} · ${g.durationSec}s · ${g.creditsUsed} credits`,
+      detail: `${g.type.toUpperCase()} · ${g.durationSec}s · ${g.language}`,
       target: 'history' as NavViewId,
     })),
     ...(recentProjects.length > 0
@@ -142,7 +164,7 @@ export function StudioHeader({
           {
             id: 'projects-count',
             title: `${recentProjects.length} active project workspace${recentProjects.length > 1 ? 's' : ''}`,
-            detail: 'Open My Projects to manage folders and clips.',
+            detail: 'Open My Projects to organize folders and clips.',
             target: 'projects' as NavViewId,
           },
         ]
@@ -157,7 +179,6 @@ export function StudioHeader({
   return (
     <>
       <header className="h-16 border-b border-[#ECECF1] bg-white/95 backdrop-blur-md sticky top-0 z-20 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
-        {/* Left Zone: Three-dot Menu Trigger + Breadcrumb */}
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           <div className="relative group/tooltip shrink-0">
             <button
@@ -203,13 +224,11 @@ export function StudioHeader({
           </nav>
         </div>
 
-        {/* Right Zone: Install + Search + Notifications + Credits + User Profile */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <div className="hidden sm:block">
             <PWAInstallButton compact />
           </div>
 
-          {/* Search Trigger */}
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
@@ -224,7 +243,6 @@ export function StudioHeader({
             </kbd>
           </button>
 
-          {/* Notifications Dropdown */}
           <div ref={notifRef} className="relative">
             <button
               type="button"
@@ -276,20 +294,37 @@ export function StudioHeader({
             )}
           </div>
 
-          {/* Credits Indicator */}
+          {/* BYOK Connection Indicator */}
           {firebaseUser && userProfile && (
             <button
               type="button"
-              onClick={() => onSelectView('credits_usage')}
-              title="View credits and usage ledger"
-              className="hidden sm:flex h-10 items-center gap-1.5 text-xs font-mono-tabular text-[#252432] bg-[#FAFAFC] border border-[#ECECF1] hover:border-[#8175C9]/50 rounded-xl px-3 transition-colors whitespace-nowrap"
+              onClick={() => onSelectView('settings')}
+              title="Manage your BYOK AI provider keys"
+              className={`hidden sm:flex h-10 items-center gap-1.5 text-xs rounded-xl px-3 border transition-colors whitespace-nowrap ${
+                attentionCount > 0
+                  ? 'bg-[#FFFBEB] border-[#F5DFA6] text-[#9A6300] hover:border-[#E5C573]'
+                  : connectedCount > 0
+                    ? 'bg-[#F2FBF6] border-[#D4EFE2] text-[#1E7A4E] hover:border-[#9FD6B9]'
+                    : 'bg-[#FAFAFC] border-[#ECECF1] text-[#252432] hover:border-[#8175C9]/50'
+              }`}
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#8175C9]" strokeWidth={1.6} />
-              <span>{formatIndianNumber(userProfile.creditsBalance)} cr</span>
+              {attentionCount > 0 ? (
+                <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.7} />
+              ) : connectedCount > 0 ? (
+                <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.7} />
+              ) : (
+                <KeyRound className="w-3.5 h-3.5 text-[#8175C9]" strokeWidth={1.7} />
+              )}
+              <span className="font-medium">
+                {attentionCount > 0
+                  ? 'Key Attention'
+                  : connectedCount > 0
+                    ? `API Connected (${connectedCount})`
+                    : 'Connect API Key'}
+              </span>
             </button>
           )}
 
-          {/* User Profile Menu */}
           {!authReady ? null : firebaseUser ? (
             <div ref={profileRef} className="relative">
               <button
@@ -315,11 +350,9 @@ export function StudioHeader({
                       {firebaseUser.displayName || 'Creator'}
                     </p>
                     <p className="text-[11px] text-[#777783] truncate">{firebaseUser.email}</p>
-                    {userProfile && (
-                      <p className="sm:hidden text-[11px] font-mono-tabular text-[#8175C9] font-medium mt-1">
-                        {formatIndianNumber(userProfile.creditsBalance)} credits · {userProfile.planTier}
-                      </p>
-                    )}
+                    <p className="sm:hidden text-[11px] text-[#8175C9] font-medium mt-1">
+                      {connectedCount} BYOK key{connectedCount === 1 ? '' : 's'} connected
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -341,7 +374,7 @@ export function StudioHeader({
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[#252432] hover:bg-[#FAFAFC]"
                   >
                     <Gauge className="w-3.5 h-3.5 text-[#777783]" strokeWidth={1.6} />
-                    <span>Credits & Usage</span>
+                    <span>API Usage</span>
                   </button>
                   <button
                     type="button"
@@ -352,7 +385,7 @@ export function StudioHeader({
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[#252432] hover:bg-[#FAFAFC]"
                   >
                     <CreditCard className="w-3.5 h-3.5 text-[#777783]" strokeWidth={1.6} />
-                    <span>Subscription</span>
+                    <span>BYOK Architecture</span>
                   </button>
                   <button
                     type="button"
@@ -363,7 +396,7 @@ export function StudioHeader({
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[#252432] hover:bg-[#FAFAFC]"
                   >
                     <Settings className="w-3.5 h-3.5 text-[#777783]" strokeWidth={1.6} />
-                    <span>Settings</span>
+                    <span>AI Connections &amp; Settings</span>
                   </button>
                   <div className="pt-1 border-t border-[#ECECF1]">
                     <button
@@ -394,7 +427,6 @@ export function StudioHeader({
         </div>
       </header>
 
-      {/* Command / Search Modal */}
       {searchOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4">
           <div

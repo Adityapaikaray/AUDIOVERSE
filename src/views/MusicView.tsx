@@ -225,10 +225,10 @@ export function MusicView({
         <AlertTriangle className="w-5 h-5 text-[#B99A70] shrink-0 mt-0.5" strokeWidth={1.6} />
         <div className="space-y-1">
           <p className="text-sm font-medium text-[#252432]">
-            Provider Adapter Preview — Neural Music Generation Inactive
+            Local Procedural Synthesis Active — Neural Music Unsupported on Standard BYOK Keys
           </p>
           <p className="text-xs text-[#777783] leading-relaxed">
-            Neural AI music generation requires a paid-tier provider key and is disabled here so no synthetic audio is mislabeled. You can compose original non-AI procedural Raga & Taal Web Audio sketches using your selected Indian instruments and export directly to the Audio Editor.
+            Direct neural music generation is not supported on OpenAI, Google Gemini, or ElevenLabs standard BYOK keys and is kept disabled so synthetic audio is never mislabeled. Compose original procedural Raga & Taal Web Audio stems below at zero API cost and send them straight to the Audio Editor.
           </p>
         </div>
       </div>
@@ -470,7 +470,7 @@ export function MusicView({
                 disabled
                 className="min-h-[40px] px-4 py-2 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] text-xs font-medium text-[#777783]/70 cursor-not-allowed text-center"
               >
-                Neural Music (Paid Key Required)
+                Neural Music (Unsupported in BYOK)
               </button>
               <button
                 type="button"

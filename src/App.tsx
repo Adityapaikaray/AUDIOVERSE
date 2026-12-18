@@ -20,6 +20,8 @@ import type {
   IndianAudioTemplate,
   NavViewId,
   ProjectRecord,
+  ProviderConnectionSummary,
+  ProviderPreferences,
   UiLocale,
 } from './types/studio';
 
@@ -165,6 +167,10 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
+  const [providerConnections, setProviderConnections] = useState<ProviderConnectionSummary[]>([]);
+  const [providerPreferences, setProviderPreferences] = useState<ProviderPreferences | undefined>(
+    undefined,
+  );
   const [loadingDashboard, setLoadingDashboard] = useState(false);
 
   const [editorTrack, setEditorTrack] = useState<ActiveAudioTrack | null>(null);
@@ -363,9 +369,11 @@ export default function App() {
     setLoadingDashboard(true);
     try {
       const res = await authFetch('/api/studio/bootstrap');
-      const json = await res.json();
+      const json = (await res.json()) as DashboardPayload & { error?: string };
       if (!res.ok) throw new Error(json.error || 'Failed to load studio data.');
       setDashboard(json);
+      setProviderConnections(json.providerConnections ?? []);
+      setProviderPreferences(json.providerPreferences);
     } catch (err: unknown) {
       addToast('error', err instanceof Error ? err.message : 'Failed to load workspace.');
     } finally {
@@ -397,6 +405,8 @@ export default function App() {
         void loadBootstrap();
       } else {
         setDashboard(null);
+        setProviderConnections([]);
+        setProviderPreferences(undefined);
       }
     });
     return () => unsub();
@@ -432,18 +442,11 @@ export default function App() {
     addToast('info', `Loaded "${tpl.title}" template.`);
   };
 
-  const handleCreditsUpdated = (balance: number) => {
-    setDashboard((prev) =>
-      prev ? { ...prev, user: { ...prev.user, creditsBalance: balance } } : prev,
-    );
-  };
-
   const handleGenerationCreated = (gen: GenerationRecord) => {
     void trackConversionEvent({
       eventType: 'generation_success',
       toolId: gen.type,
       language: gen.language || 'en-IN',
-      creditsUsed: gen.creditsUsed,
       sourcePath: currentPath,
       isAuthenticated: Boolean(firebaseUser),
       gaOnly: true,
@@ -508,6 +511,19 @@ export default function App() {
     );
   };
 
+  const handleProjectUpdated = (updated: ProjectRecord) => {
+    setDashboard((prev) =>
+      prev
+        ? {
+            ...prev,
+            recentProjects: prev.recentProjects.map((p) =>
+              p.id === updated.id ? { ...p, ...updated } : p,
+            ),
+          }
+        : prev,
+    );
+  };
+
   const handleProjectDeleted = (id: number) => {
     setDashboard((prev) =>
       prev
@@ -548,6 +564,14 @@ export default function App() {
     );
   };
 
+  const connectedProvidersCount = providerConnections.filter(
+    (c) => c.connectionStatus === 'connected',
+  ).length;
+  const attentionProvidersCount = providerConnections.filter(
+    (c) => c.connectionStatus === 'attention',
+  ).length;
+  const openConnections = () => navigateTo('settings');
+
   return (
     <div className="min-h-screen bg-[#FAFAFC] text-[#252432] flex">
       <SidebarDrawer
@@ -555,8 +579,8 @@ export default function App() {
         mobileOpen={mobileNavOpen}
         activeView={activeView}
         uiLocale={uiLocale}
-        creditsBalance={dashboard?.user.creditsBalance ?? null}
-        planTier={dashboard?.user.planTier ?? 'FREE'}
+        connectedProvidersCount={connectedProvidersCount}
+        attentionProvidersCount={attentionProvidersCount}
         isAuthenticated={Boolean(firebaseUser)}
         onSelectView={navigateTo}
         onCloseDesktop={handleCloseDesktopSidebar}
@@ -578,6 +602,7 @@ export default function App() {
           firebaseUser={firebaseUser}
           authReady={authReady}
           userProfile={dashboard?.user ?? null}
+          providerConnections={providerConnections}
           recentGenerations={dashboard?.recentGenerations ?? []}
           recentProjects={dashboard?.recentProjects ?? []}
           onToggleSidebar={handleToggleSidebar}
@@ -599,6 +624,8 @@ export default function App() {
                 data={dashboard}
                 isAuthenticated={Boolean(firebaseUser)}
                 isLoading={loadingDashboard}
+                providerConnections={providerConnections}
+                providerPreferences={providerPreferences}
                 onNavigate={navigateTo}
                 onNavigatePath={navigateToPath}
                 onPlayTrack={handlePlayTrack}
@@ -613,7 +640,9 @@ export default function App() {
                 projects={dashboard?.recentProjects ?? []}
                 customVoices={dashboard?.customVoices ?? []}
                 initialTemplate={selectedTemplate?.targetView === 'tts' ? selectedTemplate : null}
-                onCreditsUpdated={handleCreditsUpdated}
+                providerConnections={providerConnections}
+                providerPreferences={providerPreferences}
+                onOpenConnections={openConnections}
                 onGenerationCreated={handleGenerationCreated}
                 onOpenInEditor={handleOpenInEditor}
                 onToast={addToast}
@@ -628,7 +657,9 @@ export default function App() {
                 initialScript={
                   selectedTemplate?.targetView === 'odia' ? selectedTemplate.script : undefined
                 }
-                onCreditsUpdated={handleCreditsUpdated}
+                providerConnections={providerConnections}
+                providerPreferences={providerPreferences}
+                onOpenConnections={openConnections}
                 onGenerationCreated={handleGenerationCreated}
                 onOpenInEditor={handleOpenInEditor}
                 onToast={addToast}
@@ -641,7 +672,9 @@ export default function App() {
                 studioId={activeView as RegionalLanguageStudioId}
                 isAuthenticated={Boolean(firebaseUser)}
                 projects={dashboard?.recentProjects ?? []}
-                onCreditsUpdated={handleCreditsUpdated}
+                providerConnections={providerConnections}
+                providerPreferences={providerPreferences}
+                onOpenConnections={openConnections}
                 onGenerationCreated={handleGenerationCreated}
                 onOpenInEditor={handleOpenInEditor}
                 onToast={addToast}
@@ -670,7 +703,9 @@ export default function App() {
               <SfxView
                 isAuthenticated={Boolean(firebaseUser)}
                 projects={dashboard?.recentProjects ?? []}
-                onCreditsUpdated={handleCreditsUpdated}
+                providerConnections={providerConnections}
+                providerPreferences={providerPreferences}
+                onOpenConnections={openConnections}
                 onGenerationCreated={handleGenerationCreated}
                 onOpenInEditor={handleOpenInEditor}
                 onToast={addToast}
@@ -687,7 +722,9 @@ export default function App() {
                     ? selectedTemplate.script
                     : undefined
                 }
-                onCreditsUpdated={handleCreditsUpdated}
+                providerConnections={providerConnections}
+                providerPreferences={providerPreferences}
+                onOpenConnections={openConnections}
                 onGenerationCreated={handleGenerationCreated}
                 onOpenInEditor={handleOpenInEditor}
                 onToast={addToast}
@@ -702,10 +739,12 @@ export default function App() {
                 isAuthenticated={Boolean(firebaseUser)}
                 favoriteVoiceIds={dashboard?.favoriteVoiceIds ?? []}
                 customVoices={dashboard?.customVoices ?? []}
+                providerConnections={providerConnections}
+                providerPreferences={providerPreferences}
+                onOpenConnections={openConnections}
                 onToggleFavoriteLocal={handleToggleFavoriteLocal}
                 onCustomVoiceAdded={handleCustomVoiceAdded}
                 onCustomVoiceDeleted={handleCustomVoiceDeleted}
-                onCreditsUpdated={handleCreditsUpdated}
                 onPlayTrack={handlePlayTrack}
                 onNavigate={navigateTo}
                 onToast={addToast}
@@ -733,7 +772,9 @@ export default function App() {
                 toolId={activeView}
                 isAuthenticated={Boolean(firebaseUser)}
                 projects={dashboard?.recentProjects ?? []}
-                onCreditsUpdated={handleCreditsUpdated}
+                providerConnections={providerConnections}
+                providerPreferences={providerPreferences}
+                onOpenConnections={openConnections}
                 onGenerationCreated={handleGenerationCreated}
                 onOpenInEditor={handleOpenInEditor}
                 onToast={addToast}
@@ -760,7 +801,9 @@ export default function App() {
               <TranscriptionView
                 isAuthenticated={Boolean(firebaseUser)}
                 generations={dashboard?.recentGenerations ?? []}
-                onCreditsUpdated={handleCreditsUpdated}
+                providerConnections={providerConnections}
+                providerPreferences={providerPreferences}
+                onOpenConnections={openConnections}
                 onToast={addToast}
                 onRequireAuth={handleSignIn}
               />
@@ -772,7 +815,9 @@ export default function App() {
                 isAuthenticated={Boolean(firebaseUser)}
                 generations={dashboard?.recentGenerations ?? []}
                 projects={dashboard?.recentProjects ?? []}
-                onCreditsUpdated={handleCreditsUpdated}
+                providerConnections={providerConnections}
+                providerPreferences={providerPreferences}
+                onOpenConnections={openConnections}
                 onGenerationCreated={handleGenerationCreated}
                 onOpenInEditor={handleOpenInEditor}
                 onToast={addToast}
@@ -798,6 +843,7 @@ export default function App() {
                 projects={dashboard?.recentProjects ?? []}
                 generations={dashboard?.recentGenerations ?? []}
                 onProjectCreated={handleProjectCreated}
+                onProjectUpdated={handleProjectUpdated}
                 onProjectDeleted={handleProjectDeleted}
                 onPlayTrack={handlePlayTrack}
                 onOpenInEditor={handleOpenInEditor}
@@ -812,7 +858,6 @@ export default function App() {
                 favoriteVoiceIds={dashboard?.favoriteVoiceIds ?? []}
                 customVoices={dashboard?.customVoices ?? []}
                 onToggleFavoriteLocal={handleToggleFavoriteLocal}
-                onCreditsUpdated={handleCreditsUpdated}
                 onPlayTrack={handlePlayTrack}
                 onNavigate={navigateTo}
                 onToast={addToast}
@@ -848,7 +893,7 @@ export default function App() {
             )}
 
             {activeView === 'subscription' && (
-              <SubscriptionView currentTier={dashboard?.user.planTier ?? 'FREE'} />
+              <SubscriptionView onNavigate={navigateTo} />
             )}
 
             {activeView === 'profile' && (
@@ -864,10 +909,11 @@ export default function App() {
               <SettingsView
                 isAuthenticated={Boolean(firebaseUser)}
                 user={dashboard?.user ?? null}
-                transactions={dashboard?.transactions ?? []}
+                connectedProvidersCount={connectedProvidersCount}
                 uiLocale={uiLocale}
                 onChangeUiLocale={handleChangeUiLocale}
                 onRefreshDashboard={loadBootstrap}
+                onConnectionsUpdated={() => void loadBootstrap()}
                 onToast={addToast}
                 onSignIn={handleSignIn}
               />

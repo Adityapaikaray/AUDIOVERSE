@@ -319,9 +319,9 @@ export const SEO_LANDING_PAGES: SeoLandingPageSpec[] = [
           'No. Voice cards strictly reflect verified Gemini TTS voice metadata (Kore, Puck, Charon, Fenrir, Zephyr) and authentic speaking styles without stereotyped caricatures.',
       },
       {
-        question: 'What audio format and starter credits are included?',
+        question: 'What audio format and AI provider setup are supported?',
         answer:
-          'Every signed-in creator account starts with 1,000 starter credits synced to PostgreSQL, and speech clips render directly as 24kHz lossless WAV files.',
+          'Connect your own OpenAI, Google Gemini, or ElevenLabs API key inside Settings (BYOK) and render speech clips directly as 24kHz lossless WAV files with full multi-track editing.',
       },
     ],
     relatedPaths: ['/indian-language-text-to-speech', '/hindi-text-to-speech', '/odia-text-to-speech', '/ai-podcast-generator'],
@@ -868,7 +868,7 @@ export const SEO_LANDING_PAGES: SeoLandingPageSpec[] = [
       {
         title: 'Editable Script Before Synthesis',
         detail:
-          'Review and fine-tune translated Devanagari, Tamil, Telugu, Bengali, or Odia scripts before spending synthesis credits.',
+          'Review and fine-tune translated Devanagari, Tamil, Telugu, Bengali, or Odia scripts before synthesizing speech with your BYOK provider key.',
       },
       {
         title: 'Broadcast EQ & Stem Cleanup',

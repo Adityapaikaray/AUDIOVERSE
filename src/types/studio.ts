@@ -422,6 +422,68 @@ export interface SfxSynthesisRecipe {
   layers: SfxLayerRecipe[];
 }
 
+export type ProviderId = 'gemini' | 'openai' | 'elevenlabs';
+
+export type ProviderCapabilityId =
+  | 'tts'
+  | 'dialogue'
+  | 'speech_to_speech'
+  | 'voice_cloning'
+  | 'voice_design'
+  | 'sfx'
+  | 'music'
+  | 'transcription'
+  | 'translation'
+  | 'creative_script'
+  | 'script_prepare';
+
+export type CapabilitySupportStatus =
+  | 'supported'
+  | 'unsupported'
+  | 'requires_model'
+  | 'requires_permission'
+  | 'unverified';
+
+export interface ProviderModelOption {
+  id: string;
+  label: string;
+  notes: string;
+}
+
+export interface ProviderCapabilityEntry {
+  status: CapabilitySupportStatus;
+  defaultModel: string;
+  models: ProviderModelOption[];
+  note: string;
+}
+
+export interface ProviderDefinition {
+  id: ProviderId;
+  name: string;
+  shortName: string;
+  description: string;
+  keyHint: string;
+  docsUrl: string;
+  capabilities: Record<ProviderCapabilityId, ProviderCapabilityEntry>;
+}
+
+export interface ProviderConnectionSummary {
+  provider: ProviderId;
+  maskedKey: string;
+  connectionStatus: 'connected' | 'attention';
+  encryptionKeyVersion: string;
+  lastValidatedAt: string | null;
+  lastUsedAt: string | null;
+  updatedAt: string;
+}
+
+export interface ProviderPreferences {
+  defaultProvider: ProviderId | null;
+  providerPriority: ProviderId[];
+  featurePreferences: Partial<Record<ProviderCapabilityId, ProviderId>>;
+  updatedAt: string | null;
+}
+
 export interface UserProfile {
   id: number;
   uid: string;
@@ -429,7 +491,6 @@ export interface UserProfile {
   displayName: string;
   photoUrl: string;
   planTier: PlanTier;
-  creditsBalance: number;
   role: 'user' | 'admin';
   createdAt: string;
 }
@@ -458,7 +519,6 @@ export interface GenerationRecord {
   category: string;
   format: string;
   durationSec: number;
-  creditsUsed: number;
   audioBase64: string;
   metadataJson: string;
   createdAt: string;
@@ -475,15 +535,6 @@ export interface CustomVoiceRecord {
   createdAt: string;
 }
 
-export interface CreditTransactionRecord {
-  id: number;
-  userId: number;
-  amount: number;
-  reason: string;
-  balanceAfter: number;
-  createdAt: string;
-}
-
 export interface DashboardPayload {
   user: UserProfile;
   stats: {
@@ -491,59 +542,73 @@ export interface DashboardPayload {
     totalSeconds: number;
     totalProjects: number;
     favoriteVoicesCount: number;
-    creditsUsedLast7Days: number;
+    connectedProvidersCount: number;
+    totalByokRequests: number;
     dailyCounts: Array<{ date: string; label: string; tts: number; sfx: number; mix: number }>;
   };
   recentProjects: ProjectRecord[];
   recentGenerations: GenerationRecord[];
   favoriteVoiceIds: string[];
   customVoices: CustomVoiceRecord[];
-  transactions: CreditTransactionRecord[];
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences;
 }
 
-export type CreditAnalyticsRange = '7d' | '30d' | '90d' | '12m';
+export type ByokUsageTimeframe = '7d' | '30d' | '90d' | '12m';
 
-export const CREDIT_USAGE_CATEGORIES = [
-  'Text to Speech',
-  'AI Music',
-  'Indian Voice Studio',
-  'Sound Effects',
-  'Voice Cloning',
-  'Audio Translation',
-  'AI Dubbing',
-] as const;
-
-export type CreditUsageCategory = (typeof CREDIT_USAGE_CATEGORIES)[number];
-
-export interface CreditAnalyticsPoint {
-  key: string;
-  label: string;
-  exactDate: string;
-  credits: number;
-  previousCredits: number | null;
-  topCategory: CreditUsageCategory | null;
-  eventCount: number;
-}
-
-export interface CreditCategoryBreakdownItem {
-  category: CreditUsageCategory;
-  credits: number;
-  sharePct: number;
-  count: number;
-}
-
-export interface CreditAnalyticsPayload {
-  range: CreditAnalyticsRange;
-  availableCredits: number;
-  planTier: PlanTier;
-  summary: {
-    totalCreditsUsed: number;
-    previousPeriodUsed: number;
-    averageDailyUsage: number;
-    highestUsageDay: { dateLabel: string; credits: number } | null;
+export interface ByokUsagePayload {
+  timeframe: ByokUsageTimeframe;
+  totals: {
+    totalRequests: number;
+    successRequests: number;
+    errorRequests: number;
+    successRate: number;
+    totalCharacters: number;
+    totalDurationSec: number;
+    totalInputTokens: number;
+    totalOutputTokens: number;
+    totalTokens: number;
   };
-  series: CreditAnalyticsPoint[];
-  categoryBreakdown: CreditCategoryBreakdownItem[];
-  transactions: CreditTransactionRecord[];
+  byProvider: Array<{
+    provider: string;
+    requests: number;
+    successes: number;
+    errors: number;
+    characters: number;
+    durationSec: number;
+    totalTokens: number;
+  }>;
+  byCapability: Array<{
+    capability: string;
+    requests: number;
+    successes: number;
+    errors: number;
+    characters: number;
+    durationSec: number;
+    totalTokens: number;
+  }>;
+  daily: Array<{
+    date: string;
+    requests: number;
+    successes: number;
+    errors: number;
+    characters: number;
+  }>;
+  recentEvents: Array<{
+    id: number;
+    provider: string;
+    model: string;
+    capability: string;
+    status: string;
+    errorCode: string;
+    characterCount: number;
+    durationSec: number;
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    language: string;
+    createdAt: string;
+  }>;
 }
+
 

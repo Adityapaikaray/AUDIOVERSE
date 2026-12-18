@@ -147,6 +147,40 @@ export const userProviderConnections = pgTable('user_provider_connections', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [uniqueIndex('user_provider_connections_owner_provider_idx').on(table.userId, table.provider)]);
 
+export const userProviderPreferences = pgTable('user_provider_preferences', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull()
+    .unique(),
+  defaultProvider: text('default_provider'),
+  providerPriorityJson: text('provider_priority_json')
+    .notNull()
+    .default('["gemini","openai","elevenlabs"]'),
+  featurePreferencesJson: text('feature_preferences_json').notNull().default('{}'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const byokUsageEvents = pgTable('byok_usage_events', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  provider: text('provider').notNull(),
+  model: text('model').notNull().default(''),
+  capability: text('capability').notNull(),
+  status: text('status').notNull().default('success'), // 'success' | 'error'
+  errorCode: text('error_code').notNull().default(''),
+  characterCount: integer('character_count').notNull().default(0),
+  durationSec: real('duration_sec').notNull().default(0),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  totalTokens: integer('total_tokens').notNull().default(0),
+  language: text('language').notNull().default(''),
+  metadataJson: text('metadata_json').notNull().default('{}'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many, one }) => ({
   projects: many(projects),
   generations: many(generations),
@@ -159,6 +193,11 @@ export const usersRelations = relations(users, ({ many, one }) => ({
     references: [userAiConnections.userId],
   }),
   providerConnections: many(userProviderConnections),
+  providerPreferences: one(userProviderPreferences, {
+    fields: [users.id],
+    references: [userProviderPreferences.userId],
+  }),
+  byokUsageEvents: many(byokUsageEvents),
 }));
 
 export const projectsRelations = relations(projects, ({ one, many }) => ({
@@ -196,6 +235,14 @@ export const userAiConnectionsRelations = relations(userAiConnections, ({ one })
 
 export const userProviderConnectionsRelations = relations(userProviderConnections, ({ one }) => ({
   user: one(users, { fields: [userProviderConnections.userId], references: [users.id] }),
+}));
+
+export const userProviderPreferencesRelations = relations(userProviderPreferences, ({ one }) => ({
+  user: one(users, { fields: [userProviderPreferences.userId], references: [users.id] }),
+}));
+
+export const byokUsageEventsRelations = relations(byokUsageEvents, ({ one }) => ({
+  user: one(users, { fields: [byokUsageEvents.userId], references: [users.id] }),
 }));
 
 

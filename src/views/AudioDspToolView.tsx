@@ -208,7 +208,6 @@ export function AudioDspToolView({
           prompt: `Processed with ${meta.title}`,
           category: meta.title,
           durationSec: outputDuration,
-          creditsUsed: 0,
           audioBase64: outputBase64,
         }),
       });

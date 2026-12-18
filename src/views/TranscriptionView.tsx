@@ -2,12 +2,21 @@ import { useState } from 'react';
 import { Copy, Download, FileText, Loader2, Upload } from 'lucide-react';
 import { authFetch } from '../lib/firebase';
 import { fileToBase64Payload } from '../lib/audio-dsp';
-import { LANGUAGES, type GenerationRecord } from '../types/studio';
+import { ProviderSelectorBar } from '../components/ProviderSelectorBar';
+import {
+  LANGUAGES,
+  type GenerationRecord,
+  type ProviderConnectionSummary,
+  type ProviderId,
+  type ProviderPreferences,
+} from '../types/studio';
 
 interface TranscriptionViewProps {
   isAuthenticated: boolean;
   generations: GenerationRecord[];
-  onCreditsUpdated: (balance: number) => void;
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences;
+  onOpenConnections?: () => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
   onRequireAuth: () => void;
 }
@@ -15,10 +24,14 @@ interface TranscriptionViewProps {
 export function TranscriptionView({
   isAuthenticated,
   generations,
-  onCreditsUpdated,
+  providerConnections = [],
+  providerPreferences,
+  onOpenConnections = () => {},
   onToast,
   onRequireAuth,
 }: TranscriptionViewProps) {
+  const [selectedProvider, setSelectedProvider] = useState<ProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [sourceName, setSourceName] = useState('');
   const [audioBase64, setAudioBase64] = useState('');
   const [mimeType, setMimeType] = useState('audio/wav');
@@ -78,13 +91,14 @@ export function TranscriptionView({
           mimeType,
           includeTimestamps,
           languageHint,
+          provider: selectedProvider || undefined,
+          model: selectedModel || undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Transcription failed.');
-      onCreditsUpdated(json.creditsBalance);
       setTranscript(json.transcript || '');
-      onToast('success', 'Audio transcribed via Gemini 3.5 Transcribe.');
+      onToast('success', 'Audio transcribed successfully.');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Transcription failed.';
       setErrorMessage(msg);
@@ -123,9 +137,22 @@ export function TranscriptionView({
           Audio Transcription
         </h1>
         <p className="text-sm text-[#777783] mt-1">
-          Transcribe Hindi, Odia, English, and regional Indian recordings into accurate scripts using Gemini 3.5 Transcribe.
+          Transcribe Hindi, Odia, English, and regional Indian recordings using your connected Gemini or OpenAI API key.
         </p>
       </div>
+
+      <ProviderSelectorBar
+        capability="transcription"
+        selectedProvider={selectedProvider}
+        selectedModel={selectedModel}
+        onChangeProvider={setSelectedProvider}
+        onChangeModel={setSelectedModel}
+        connections={providerConnections}
+        preferences={providerPreferences}
+        isAuthenticated={isAuthenticated}
+        onOpenConnections={onOpenConnections}
+        onSignIn={onRequireAuth}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
         <div className="xl:col-span-2 space-y-5 sm:space-y-6">
@@ -177,7 +204,7 @@ export function TranscriptionView({
             )}
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[#ECECF1]">
-              <span className="text-xs font-mono-tabular text-[#777783]">Cost: 4 credits per file</span>
+              <span className="text-xs font-mono-tabular text-[#777783]">Direct BYOK transcription · TXT export</span>
               <button
                 type="button"
                 disabled={isTranscribing || !audioBase64}
@@ -192,7 +219,7 @@ export function TranscriptionView({
                 ) : (
                   <>
                     <FileText className="w-4 h-4" strokeWidth={1.75} />
-                    <span>Transcribe Audio (4 cr)</span>
+                    <span>Transcribe Audio</span>
                   </>
                 )}
               </button>

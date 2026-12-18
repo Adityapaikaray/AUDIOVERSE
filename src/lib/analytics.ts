@@ -100,7 +100,6 @@ export async function trackConversionEvent(params: {
   eventType: ConversionEventType;
   toolId?: string;
   language?: string;
-  creditsUsed?: number;
   sourcePath?: string;
   isAuthenticated?: boolean;
   gaOnly?: boolean;
@@ -119,7 +118,6 @@ export async function trackConversionEvent(params: {
     window.gtag('event', gaEventName, {
       tool_id: params.toolId ?? 'studio',
       language: params.language ?? 'en-IN',
-      value: params.creditsUsed ?? 0,
       source_path: sourcePath,
     });
   }
@@ -131,7 +129,7 @@ export async function trackConversionEvent(params: {
       eventType: params.eventType,
       toolId: params.toolId ?? 'studio',
       language: params.language ?? 'en-IN',
-      creditsUsed: params.creditsUsed ?? 0,
+      creditsUsed: 0,
       sourcePath,
       metadata: params.metadata ?? {},
     };

@@ -269,7 +269,6 @@ export function EditorView({
             prompt: `Trimmed ${trimStartSec.toFixed(1)}s–${trimEndSec.toFixed(1)}s${bgBuffer ? ` + ${bgTitle}` : ''}`,
             category: 'Mix',
             durationSec: res.durationSec,
-            creditsUsed: 0,
             audioBase64: res.audioBase64,
             projectId: projectId ? Number(projectId) : null,
             metadataJson: JSON.stringify({

@@ -2,11 +2,10 @@ import { useState } from 'react';
 import {
   ArrowRight,
   Check,
-  CreditCard,
-  FileText,
   Gauge,
   Heart,
   HelpCircle,
+  KeyRound,
   Loader2,
   Shield,
   Sparkles,
@@ -18,49 +17,45 @@ import { formatIndianDate, formatIndianNumber } from '../lib/i18n';
 import {
   INDIAN_TEMPLATES,
   VOICE_PRESETS,
-  type CreditAnalyticsPayload,
   type CustomVoiceRecord,
   type DashboardPayload,
   type NavViewId,
 } from '../types/studio';
 import type { ActiveAudioTrack } from '../components/MiniPlayerBar';
-import { CreditUsageAnalytics } from '../components/CreditUsageAnalytics';
+import { ByokUsageDashboard } from '../components/ByokUsageDashboard';
 
-const PLANS = [
+const BYOK_PILLARS = [
   {
-    tier: 'FREE',
-    audience: 'For individual creators & students',
-    price: '₹0 / month',
-    credits: '1,000 welcome credits',
+    tier: 'Direct BYOK Routing',
+    audience: 'OpenAI · Google Gemini · ElevenLabs',
+    headline: 'Your Own API Keys',
     features: [
-      '14 Indian languages + Indian English TTS',
-      'Odia & Devotional Audio Studios',
-      'Web Audio Indian SFX synthesizer',
-      'Multi-track WAV editor & DSP tools',
+      'Deterministic 5-step provider routing with zero silent fallback',
+      'Explicit per-capability & per-model selection in every studio',
+      'Usage billed directly by your chosen AI provider account',
+      'Zero platform credit fees or hidden token markups',
     ],
   },
   {
-    tier: 'PRO',
-    audience: 'For YouTubers, podcasters & educators',
-    price: '₹999 / month',
-    credits: '10,000 monthly credits',
+    tier: 'Envelope Key Vault',
+    audience: 'HKDF-SHA256 + AES-256-GCM Encryption',
+    headline: 'Fail-Closed Security',
     features: [
-      'All regional voices + Voice Design personas',
-      'Dual-speaker Hindi/Regional dialogues',
-      'Priority processing & GST-ready invoices',
-      'UPI / Razorpay billing support (Preview)',
+      '32-byte random salt + AAD bound per user & provider',
+      'Versioned key rotation with optional Cloud KMS support',
+      'Keys masked in UI and decrypted strictly server-side per call',
+      'No fallback to shared platform API credentials',
     ],
   },
   {
-    tier: 'ENTERPRISE',
-    audience: 'For media houses, agencies & EdTech',
-    price: 'Custom ₹ / year',
-    credits: 'Custom monthly allocation',
+    tier: 'Local Web Audio DSP',
+    audience: 'Zero External API Calls',
+    headline: '100% Free Browser Tools',
     features: [
-      'Team seats & role permissions',
-      'Consent-verified voice cloning workflow',
-      'Dedicated provider fallback & SLA',
-      'GSTIN invoicing & compliance audit logs',
+      'Multi-Track Waveform Editor & 24kHz WAV mastering export',
+      'Speech Enhancer, Noise Remover, Voice Changer & Isolator',
+      'Audio Merger & Format Converter processed locally',
+      'Procedural Indian Raga & percussion synthesizer',
     ],
   },
 ];
@@ -70,7 +65,6 @@ export function FavoritesView({
   favoriteVoiceIds,
   customVoices,
   onToggleFavoriteLocal,
-  onCreditsUpdated,
   onPlayTrack,
   onNavigate,
   onToast,
@@ -80,7 +74,6 @@ export function FavoritesView({
   favoriteVoiceIds: string[];
   customVoices: CustomVoiceRecord[];
   onToggleFavoriteLocal: (voiceId: string, favorited: boolean) => void;
-  onCreditsUpdated: (balance: number) => void;
   onPlayTrack: (track: ActiveAudioTrack) => void;
   onNavigate: (view: NavViewId) => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -114,7 +107,6 @@ export function FavoritesView({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Preview failed.');
-      onCreditsUpdated(json.creditsBalance);
       onPlayTrack({
         id: `fav-${id}`,
         title: `${name} — Sample`,
@@ -211,7 +203,7 @@ export function FavoritesView({
                   ) : (
                     <Volume2 className="w-3.5 h-3.5 text-[#8175C9]" strokeWidth={1.6} />
                   )}
-                  <span>Preview (2 cr)</span>
+                  <span>Preview Voice</span>
                 </button>
                 <button
                   type="button"
@@ -245,7 +237,7 @@ export function DiscoverView({ onNavigate }: { onNavigate: (view: NavViewId) => 
     },
     {
       title: 'Hindustani & Carnatic Raga Palettes',
-      subtitle: 'Explore Sitar, Tabla, Bansuri, Veena, and Tanpura acoustic instrument sketches.',
+      subtitle: 'Explore procedural Sitar, Tabla, Bansuri, Veena, and Tanpura acoustic instrument stems.',
       category: 'Classical Music',
       target: 'classical_music',
     },
@@ -257,13 +249,13 @@ export function DiscoverView({ onNavigate }: { onNavigate: (view: NavViewId) => 
     },
     {
       title: 'Monsoon Rain & Indian Market SFX',
-      subtitle: 'Gemini-planned Web Audio acoustic soundscapes for films, games, and Reels.',
+      subtitle: 'BYOK AI-planned Web Audio acoustic soundscapes for films, games, and Reels.',
       category: 'Sound Design',
       target: 'sfx',
     },
     {
-      title: 'Gemini 3.5 Multilingual Transcription',
-      subtitle: 'Convert uploaded recordings in Indian languages into clean timestamped transcripts.',
+      title: 'Multilingual BYOK Transcription',
+      subtitle: 'Convert uploaded recordings in Indian languages into clean transcripts via your Gemini or OpenAI key.',
       category: 'Speech-to-Text',
       target: 'audio_transcription',
     },
@@ -338,15 +330,13 @@ export function CreditsUsageView({
   onNavigate: (view: NavViewId) => void;
   onSignIn: () => void;
 }) {
-  const [latestAnalytics, setLatestAnalytics] = useState<CreditAnalyticsPayload | null>(null);
-
   if (!isAuthenticated || !dashboard) {
     return (
       <div className="rounded-2xl bg-white border border-[#ECECF1] p-10 text-center space-y-3 luxury-shadow">
         <Gauge className="w-7 h-7 text-[#8175C9] mx-auto" strokeWidth={1.5} />
-        <h1 className="text-xl font-semibold text-[#252432]">Credits and Usage</h1>
+        <h1 className="text-xl font-semibold text-[#252432]">BYOK API Usage</h1>
         <p className="text-sm text-[#777783]">
-          Sign in with Google to inspect your server-verified PostgreSQL credit balance, analytics charts, and ledger.
+          Sign in with Google to inspect per-provider API requests, characters, audio duration, and token logs.
         </p>
         <button
           type="button"
@@ -359,164 +349,88 @@ export function CreditsUsageView({
     );
   }
 
-  const transactions =
-    latestAnalytics && latestAnalytics.transactions.length > 0
-      ? latestAnalytics.transactions
-      : dashboard.transactions;
-
   return (
     <div className="space-y-8">
       <div>
         <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#8175C9]">
-          Account Ledger & Telemetry
+          Customer BYOK Telemetry
         </p>
         <h1 className="text-2xl sm:text-3xl font-semibold text-[#252432] tracking-[-0.025em] mt-1">
-          Credit Usage Analytics
+          API Usage Dashboard
         </h1>
         <p className="text-sm text-[#777783] mt-1">
-          Interactive AI credit consumption across timeframes, studio category breakdown, and atomic PostgreSQL audit log.
+          Real PostgreSQL telemetry across your connected OpenAI, Google Gemini, and ElevenLabs keys — billed directly by your provider.
         </p>
       </div>
 
-      <CreditUsageAnalytics
-        availableCredits={dashboard.user.creditsBalance}
-        planTier={dashboard.user.planTier}
-        onNavigate={onNavigate}
-        onAnalyticsLoaded={setLatestAnalytics}
+      <ByokUsageDashboard
+        isAuthenticated={isAuthenticated}
+        onSignIn={onSignIn}
+        onOpenConnections={() => onNavigate('settings')}
       />
-
-      <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-4 luxury-shadow">
-        <h2 className="text-base font-semibold text-[#252432]">Transaction History</h2>
-        {transactions.length === 0 ? (
-          <p className="text-sm text-[#777783]">No credit activity recorded yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-[#ECECF1] text-[11px] uppercase tracking-[0.06em] text-[#777783]">
-                  <th className="py-2.5 px-3 font-medium">Activity</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Change</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Balance After</th>
-                  <th className="py-2.5 px-3 font-medium text-right">Date</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECECF1]">
-                {transactions.map((tx) => (
-                  <tr key={tx.id}>
-                    <td className="py-3 px-3 text-[#252432]">{tx.reason}</td>
-                    <td
-                      className={`py-3 px-3 text-right font-mono-tabular font-medium ${
-                        tx.amount >= 0 ? 'text-[#389B75]' : 'text-[#777783]'
-                      }`}
-                    >
-                      {tx.amount >= 0 ? `+${formatIndianNumber(tx.amount)}` : formatIndianNumber(tx.amount)}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono-tabular text-[#252432]">
-                      {formatIndianNumber(tx.balanceAfter)}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono-tabular text-xs text-[#777783]">
-                      {formatIndianDate(tx.createdAt)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
     </div>
   );
 }
 
-export function SubscriptionView({ currentTier }: { currentTier: string }) {
+export function SubscriptionView({ onNavigate }: { onNavigate?: (view: NavViewId) => void }) {
   return (
     <div className="space-y-8">
       <div>
         <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#8175C9]">
-          INR Plans & Billing
+          Customer-Owned Infrastructure
         </p>
         <h1 className="text-2xl sm:text-3xl font-semibold text-[#252432] tracking-[-0.025em] mt-1">
-          Subscription
+          BYOK Architecture
         </h1>
         <p className="text-sm text-[#777783] mt-1">
-          Transparent India-focused pricing tiers in INR (₹) with GST-compliant invoicing.
+          Connect your own AI provider API keys and pay your providers directly — zero platform subscriptions or credit packs.
         </p>
       </div>
 
-      <div className="rounded-2xl bg-white border border-[#B99A70]/40 p-5 flex items-start gap-3.5 luxury-shadow">
-        <CreditCard className="w-5 h-5 text-[#B99A70] shrink-0 mt-0.5" strokeWidth={1.6} />
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-[#252432]">
-            Razorpay / UPI Checkout — Read-Only Preview
-          </p>
-          <p className="text-xs text-[#777783] leading-relaxed">
-            Online payment capture is intentionally disabled in this workspace preview. All creator accounts begin with 1,000 starter credits.
-          </p>
+      <div className="rounded-2xl bg-white border border-[#E7E3F3] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 luxury-shadow">
+        <div className="flex items-start gap-3.5">
+          <KeyRound className="w-5 h-5 text-[#8175C9] shrink-0 mt-0.5" strokeWidth={1.6} />
+          <div className="space-y-1">
+            <p className="text-sm font-medium text-[#252432]">
+              No AUDIOVERSE AI Credit System or Platform Markup
+            </p>
+            <p className="text-xs text-[#777783] leading-relaxed">
+              Every generation is executed directly using the OpenAI, Google Gemini, or ElevenLabs API key stored in your encrypted personal vault.
+            </p>
+          </div>
         </div>
+        {onNavigate && (
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            className="shrink-0 px-4 py-2.5 rounded-xl bg-[#8175C9] hover:bg-[#6E62B6] text-xs font-medium text-white transition-colors"
+          >
+            Manage AI Keys
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {PLANS.map((plan) => {
-          const isCurrent = currentTier === plan.tier;
-          return (
-            <div
-              key={plan.tier}
-              className={`rounded-2xl bg-white border p-6 flex flex-col justify-between gap-5 luxury-shadow ${
-                isCurrent ? 'border-[#8175C9]' : 'border-[#ECECF1]'
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-semibold text-[#252432]">{plan.tier}</h2>
-                  {isCurrent && <span className="text-xs font-medium text-[#8175C9]">Active</span>}
-                </div>
-                <p className="text-xs text-[#777783]">{plan.audience}</p>
-                <p className="text-2xl font-semibold font-mono-tabular text-[#252432]">{plan.price}</p>
-                <p className="text-xs font-mono-tabular text-[#8175C9] font-medium">{plan.credits}</p>
-                <ul className="space-y-2 pt-3 border-t border-[#ECECF1]">
-                  {plan.features.map((feat) => (
-                    <li key={feat} className="flex items-start gap-2 text-xs text-[#252432]">
-                      <Check className="w-3.5 h-3.5 text-[#389B75] shrink-0 mt-0.5" strokeWidth={2} />
-                      <span>{feat}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <button
-                type="button"
-                disabled
-                className="w-full py-2.5 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] text-xs font-medium text-[#777783] cursor-not-allowed"
-              >
-                {isCurrent ? 'Current Plan' : 'Billing Preview Only'}
-              </button>
+        {BYOK_PILLARS.map((card) => (
+          <div
+            key={card.tier}
+            className="rounded-2xl bg-white border border-[#ECECF1] p-6 flex flex-col justify-between gap-5 luxury-shadow"
+          >
+            <div className="space-y-3">
+              <h2 className="text-lg font-semibold text-[#252432]">{card.tier}</h2>
+              <p className="text-xs text-[#777783]">{card.audience}</p>
+              <p className="text-2xl font-semibold text-[#252432]">{card.headline}</p>
+              <ul className="space-y-2 pt-3 border-t border-[#ECECF1]">
+                {card.features.map((feat) => (
+                  <li key={feat} className="flex items-start gap-2 text-xs text-[#252432]">
+                    <Check className="w-3.5 h-3.5 text-[#389B75] shrink-0 mt-0.5" strokeWidth={2} />
+                    <span>{feat}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-          );
-        })}
-      </div>
-
-      <div className="rounded-2xl bg-white border border-[#ECECF1] p-6 space-y-3 luxury-shadow">
-        <div className="flex items-center gap-2 text-sm font-semibold text-[#252432]">
-          <FileText className="w-4 h-4 text-[#B99A70]" strokeWidth={1.6} />
-          <span>Sample GST Tax Breakdown (Pro Plan)</span>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs pt-3 border-t border-[#ECECF1]">
-          <div>
-            <p className="text-[#777783]">Base Price</p>
-            <p className="font-mono-tabular text-[#252432] mt-1 font-medium">₹846.61</p>
           </div>
-          <div>
-            <p className="text-[#777783]">GST (18%)</p>
-            <p className="font-mono-tabular text-[#252432] mt-1 font-medium">₹152.39</p>
-          </div>
-          <div>
-            <p className="text-[#777783]">Total (INR)</p>
-            <p className="font-mono-tabular text-[#252432] mt-1 font-semibold">₹999.00</p>
-          </div>
-          <div>
-            <p className="text-[#777783]">Rails (Preview)</p>
-            <p className="text-[#252432] mt-1">UPI · Cards · NetBanking</p>
-          </div>
-        </div>
+        ))}
       </div>
     </div>
   );
@@ -577,15 +491,17 @@ export function ProfileView({
             <Shield className="w-4 h-4 text-[#8175C9]" strokeWidth={1.6} />
             <span>Role: {u.role}</span>
             <span>·</span>
-            <span>Plan: {u.planTier}</span>
+            <span>Mode: BYOK Studio</span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.06em] text-[#777783]">Credits Balance</p>
+            <p className="text-[11px] uppercase tracking-[0.06em] text-[#777783]">
+              Connected Providers
+            </p>
             <p className="text-2xl font-semibold font-mono-tabular text-[#252432] mt-1">
-              {formatIndianNumber(u.creditsBalance)}
+              {dashboard.stats.connectedProvidersCount} / 3
             </p>
           </div>
           <div>
@@ -608,14 +524,14 @@ export function ProfileView({
             onClick={() => onNavigate('credits_usage')}
             className="px-4 py-2 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] hover:border-[#8175C9] text-xs font-medium text-[#252432]"
           >
-            View Credit Ledger
+            View API Usage
           </button>
           <button
             type="button"
             onClick={() => onNavigate('settings')}
             className="px-4 py-2 rounded-xl bg-[#8175C9] text-white text-xs font-medium"
           >
-            Open Settings
+            Manage AI Keys
           </button>
         </div>
       </div>
@@ -626,20 +542,20 @@ export function ProfileView({
 export function HelpSupportView({ onNavigate }: { onNavigate: (view: NavViewId) => void }) {
   const guides = [
     {
+      q: 'How does Bring Your Own Key (BYOK) work in AUDIOVERSE AI?',
+      a: 'Connect your OpenAI, Google Gemini, or ElevenLabs API key in Settings. Your keys are envelope-encrypted at rest and never exposed to client JavaScript. Every studio lets you pick a provider/model or route automatically via your Priority Order.',
+    },
+    {
       q: 'How do I generate Hindi, Odia, or Hinglish code-switched speech?',
       a: 'Open Text to Speech or any dedicated Indian studio (e.g. Hindi Studio, Odia Studio), type in native Unicode script or Romanized text, and click "Romanized → Native Script" before synthesizing.',
     },
     {
-      q: 'How do dual-speaker podcasts and expressive cues work?',
-      a: 'In Podcast Creator or Text to Speech (Dual-Speaker Screenplay mode), prefix lines with "<Speaker>: " and use subtle cues such as <breath>, <laugh>, |yeah|, or |mhm|.',
+      q: 'Which tools run locally in browser vs. via my BYOK API keys?',
+      a: 'Speech synthesis, audio transcription, script translation, SFX recipe design, and creative script writing execute through your connected Gemini, OpenAI, or ElevenLabs keys. Speech Enhancer, Noise Remover, Voice Changer, Voice Isolator, Audio Merger, Audio Converter, and Multi-Track Editor run offline Web Audio DSP right in your browser.',
     },
     {
-      q: 'Which tools run locally in browser vs. via Gemini cloud AI?',
-      a: 'Speech synthesis, audio transcription (Gemini 3.5 Transcribe), script translation, and creative script writing run on Gemini APIs. Speech Enhancer, Noise Remover, Voice Changer, Voice Isolator, Audio Merger, Audio Converter, and Multi-Track Editor run real offline Web Audio DSP right in your browser.',
-    },
-    {
-      q: 'Why do Neural Music and Voice Cloning show preview notices?',
-      a: 'Neural AI music generation requires a paid-tier key, and biometric voice cloning requires speaker consent verification. Rather than simulating fake outputs, both are clearly labeled as preview states while procedural Raga sketches and Voice Persona Design remain fully active.',
+      q: 'What happens if a connected API key fails or lacks permissions?',
+      a: 'AUDIOVERSE AI never silently switches providers on failure. If an upstream key returns 401/403, the connection is marked "Needs attention" and the exact provider error is surfaced so you can fix or replace the key.',
     },
   ];
 
@@ -653,7 +569,7 @@ export function HelpSupportView({ onNavigate }: { onNavigate: (view: NavViewId) 
           Help and Support
         </h1>
         <p className="text-sm text-[#777783] mt-1">
-          Workflow guides for multilingual speech synthesis, Indian studios, and audio mastering.
+          Workflow guides for BYOK provider keys, multilingual speech synthesis, Indian studios, and audio mastering.
         </p>
       </div>
 
@@ -677,23 +593,23 @@ export function HelpSupportView({ onNavigate }: { onNavigate: (view: NavViewId) 
           <Sparkles className="w-5 h-5 text-[#B99A70]" strokeWidth={1.6} />
           <div>
             <p className="text-sm font-semibold text-[#252432]">Ready to start creating?</p>
-            <p className="text-xs text-[#777783]">Jump straight into Text to Speech or Audio Transcription.</p>
+            <p className="text-xs text-[#777783]">Connect your API keys or open Text to Speech.</p>
           </div>
         </div>
         <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            className="px-4 py-2 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] text-xs font-medium text-[#252432]"
+          >
+            AI Connections
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('tts')}
             className="px-4 py-2 rounded-xl bg-[#8175C9] text-white text-xs font-medium"
           >
             Text to Speech
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('audio_transcription')}
-            className="px-4 py-2 rounded-xl bg-[#FAFAFC] border border-[#ECECF1] text-xs font-medium text-[#252432]"
-          >
-            Audio Transcription
           </button>
         </div>
       </div>

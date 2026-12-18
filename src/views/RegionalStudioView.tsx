@@ -2,13 +2,18 @@ import { useEffect, useState } from 'react';
 import { Languages, Loader2, Mic, Sparkles } from 'lucide-react';
 import { authFetch } from '../lib/firebase';
 import { decodeBase64Audio, renderSpeedPitchWav } from '../lib/audio-dsp';
+import { countGraphemes } from '../lib/byok';
 import { LuxuryAudioPlayer } from '../components/LuxuryAudioPlayer';
 import type { ActiveAudioTrack } from '../components/MiniPlayerBar';
+import { ProviderSelectorBar } from '../components/ProviderSelectorBar';
 import {
   INDIAN_VOICE_STYLES,
   VOICE_PRESETS,
   type GenerationRecord,
   type ProjectRecord,
+  type ProviderConnectionSummary,
+  type ProviderId,
+  type ProviderPreferences,
 } from '../types/studio';
 
 export type RegionalLanguageStudioId =
@@ -204,7 +209,9 @@ interface RegionalStudioViewProps {
   studioId: RegionalLanguageStudioId;
   isAuthenticated: boolean;
   projects: ProjectRecord[];
-  onCreditsUpdated: (balance: number) => void;
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences;
+  onOpenConnections?: () => void;
   onGenerationCreated: (gen: GenerationRecord) => void;
   onOpenInEditor: (track: ActiveAudioTrack) => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -215,13 +222,17 @@ export function RegionalStudioView({
   studioId,
   isAuthenticated,
   projects,
-  onCreditsUpdated,
+  providerConnections = [],
+  providerPreferences,
+  onOpenConnections = () => {},
   onGenerationCreated,
   onOpenInEditor,
   onToast,
   onRequireAuth,
 }: RegionalStudioViewProps) {
   const config = REGIONAL_CONFIGS[studioId];
+  const [selectedProvider, setSelectedProvider] = useState<ProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [text, setText] = useState(config.presets[0].text);
   const [styleId, setStyleId] = useState(config.presets[0].styleId);
   const [voice, setVoice] = useState<string>(config.defaultVoice);
@@ -290,6 +301,7 @@ export function RegionalStudioView({
           text: text.trim(),
           targetLanguage: config.languageCode,
           action,
+          provider: selectedProvider && selectedProvider !== 'elevenlabs' ? selectedProvider : undefined,
         }),
       });
       const json = await res.json();
@@ -330,11 +342,12 @@ export function RegionalStudioView({
             styleObj?.prompt ?? `Natural ${config.title} voice with clear ${config.nativeName} diction`,
           projectId: projectId ? Number(projectId) : null,
           analyticsCategory: 'Indian Voice Studio',
+          provider: selectedProvider || undefined,
+          model: selectedModel || undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || `${config.title} synthesis failed.`);
-      onCreditsUpdated(json.creditsBalance);
       onGenerationCreated(json.generation);
       setRawAudio(json.generation.audioBase64);
       onToast('success', `${config.title} narration generated and saved.`);
@@ -358,6 +371,19 @@ export function RegionalStudioView({
         </h1>
         <p className="text-sm text-[#777783] mt-1">{config.description}</p>
       </div>
+
+      <ProviderSelectorBar
+        capability="tts"
+        selectedProvider={selectedProvider}
+        selectedModel={selectedModel}
+        onChangeProvider={setSelectedProvider}
+        onChangeModel={setSelectedModel}
+        connections={providerConnections}
+        preferences={providerPreferences}
+        isAuthenticated={isAuthenticated}
+        onOpenConnections={onOpenConnections}
+        onSignIn={onRequireAuth}
+      />
 
       {/* Starter Script Presets */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -463,7 +489,7 @@ export function RegionalStudioView({
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
               <span className="text-xs font-mono-tabular text-[#777783]">
-                Locale: {config.languageCode} · {text.length}/4000
+                Locale: {config.languageCode} · {countGraphemes(text)} graphemes
               </span>
               <button
                 type="button"

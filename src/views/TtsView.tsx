@@ -9,8 +9,10 @@ import {
 } from 'lucide-react';
 import { authFetch } from '../lib/firebase';
 import { decodeBase64Audio, renderSpeedPitchWav } from '../lib/audio-dsp';
+import { countGraphemes } from '../lib/byok';
 import { LuxuryAudioPlayer } from '../components/LuxuryAudioPlayer';
 import type { ActiveAudioTrack } from '../components/MiniPlayerBar';
+import { ProviderSelectorBar } from '../components/ProviderSelectorBar';
 import {
   INDIAN_VOICE_STYLES,
   LANGUAGES,
@@ -19,6 +21,9 @@ import {
   type GenerationRecord,
   type IndianAudioTemplate,
   type ProjectRecord,
+  type ProviderConnectionSummary,
+  type ProviderId,
+  type ProviderPreferences,
 } from '../types/studio';
 
 interface TtsViewProps {
@@ -26,7 +31,9 @@ interface TtsViewProps {
   projects: ProjectRecord[];
   customVoices: CustomVoiceRecord[];
   initialTemplate?: IndianAudioTemplate | null;
-  onCreditsUpdated: (balance: number) => void;
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences;
+  onOpenConnections?: () => void;
   onGenerationCreated: (gen: GenerationRecord) => void;
   onOpenInEditor: (track: ActiveAudioTrack) => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -38,13 +45,17 @@ export function TtsView({
   projects,
   customVoices,
   initialTemplate,
-  onCreditsUpdated,
+  providerConnections = [],
+  providerPreferences,
+  onOpenConnections = () => {},
   onGenerationCreated,
   onOpenInEditor,
   onToast,
   onRequireAuth,
 }: TtsViewProps) {
   const [mode, setMode] = useState<'single' | 'dialogue'>('single');
+  const [selectedProvider, setSelectedProvider] = useState<ProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState<string>('');
   const [title, setTitle] = useState('');
   const [script, setScript] = useState(
     'नमस्ते दोस्तों! Welcome to Audioverse India. आज हम हिन्दी और English के natural code-switching के साथ realistic voiceover तैयार करेंगे।',
@@ -80,8 +91,7 @@ export function TtsView({
   }, [initialTemplate]);
 
   const currentLangMeta = LANGUAGES.find((l) => l.code === language);
-  const characterCount = Array.from(script).length;
-  const estimatedCost = characterCount;
+  const graphemeCount = countGraphemes(script);
 
   useEffect(() => {
     if (!rawAudioBase64) return;
@@ -142,6 +152,7 @@ export function TtsView({
           text: script,
           targetLanguage: language,
           action,
+          provider: selectedProvider && selectedProvider !== 'elevenlabs' ? selectedProvider : undefined,
         }),
       });
       const json = await res.json();
@@ -175,14 +186,15 @@ export function TtsView({
           language,
           stylePrompt: resolvedStylePrompt(),
           isPreview: true,
+          provider: selectedProvider || undefined,
+          model: selectedModel || undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Voice preview failed.');
-      onCreditsUpdated(json.creditsBalance);
       if (json.fallbackNotice) setFallbackNote(json.fallbackNotice);
       setRawAudioBase64(json.audioBase64);
-      onToast('info', `Preview ready for ${selectedVoice} (${json.creditsUsed} credits).`);
+      onToast('info', `Preview ready for ${selectedVoice}.`);
     } catch (err: unknown) {
       onToast('error', err instanceof Error ? err.message : 'Preview failed.');
     } finally {
@@ -217,12 +229,13 @@ export function TtsView({
           secondaryStyle: mode === 'dialogue' ? secondaryStyle : undefined,
           projectId: projectId ? Number(projectId) : null,
           useVoiceDesignModel: Boolean(customStyle.trim()) || mode === 'dialogue',
+          provider: selectedProvider || undefined,
+          model: selectedModel || undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Speech generation failed.');
 
-      onCreditsUpdated(json.creditsBalance);
       onGenerationCreated(json.generation);
       if (json.fallbackNotice) setFallbackNote(json.fallbackNotice);
       setRawAudioBase64(json.generation.audioBase64);
@@ -281,6 +294,19 @@ export function TtsView({
           </button>
         </div>
       </div>
+
+      <ProviderSelectorBar
+        capability={mode === 'dialogue' ? 'dialogue' : 'tts'}
+        selectedProvider={selectedProvider}
+        selectedModel={selectedModel}
+        onChangeProvider={setSelectedProvider}
+        onChangeModel={setSelectedModel}
+        connections={providerConnections}
+        preferences={providerPreferences}
+        isAuthenticated={isAuthenticated}
+        onOpenConnections={onOpenConnections}
+        onSignIn={onRequireAuth}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
         <div className="xl:col-span-2 space-y-5 sm:space-y-6">
@@ -376,7 +402,7 @@ export function TtsView({
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
               <div className="text-xs text-[#777783] font-mono-tabular">
-                Estimated cost: <span className="text-[#252432] font-medium">{estimatedCost} cr</span> ·{' '}
+                Characters: <span className="text-[#252432] font-medium">{graphemeCount}</span> graphemes ·{' '}
                 {currentLangMeta?.providerStatus ?? 'Verified Native'}
               </div>
               <div className="flex flex-col xs:flex-row sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
@@ -391,7 +417,7 @@ export function TtsView({
                   ) : (
                     <Volume2 className="w-3.5 h-3.5 text-[#8175C9]" strokeWidth={1.6} />
                   )}
-                  <span>Preview Voice (2 cr)</span>
+                  <span>Preview Voice</span>
                 </button>
                 <button
                   type="button"

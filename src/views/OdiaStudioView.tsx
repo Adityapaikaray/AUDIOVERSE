@@ -7,19 +7,26 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { authFetch } from '../lib/firebase';
+import { countGraphemes } from '../lib/byok';
 import { LuxuryAudioPlayer } from '../components/LuxuryAudioPlayer';
 import type { ActiveAudioTrack } from '../components/MiniPlayerBar';
+import { ProviderSelectorBar } from '../components/ProviderSelectorBar';
 import {
   VOICE_PRESETS,
   type GenerationRecord,
   type ProjectRecord,
+  type ProviderConnectionSummary,
+  type ProviderId,
+  type ProviderPreferences,
 } from '../types/studio';
 
 interface OdiaStudioViewProps {
   isAuthenticated: boolean;
   projects: ProjectRecord[];
   initialScript?: string;
-  onCreditsUpdated: (balance: number) => void;
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences;
+  onOpenConnections?: () => void;
   onGenerationCreated: (gen: GenerationRecord) => void;
   onOpenInEditor: (track: ActiveAudioTrack) => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -61,12 +68,16 @@ export function OdiaStudioView({
   isAuthenticated,
   projects,
   initialScript,
-  onCreditsUpdated,
+  providerConnections = [],
+  providerPreferences,
+  onOpenConnections = () => {},
   onGenerationCreated,
   onOpenInEditor,
   onToast,
   onRequireAuth,
 }: OdiaStudioViewProps) {
+  const [selectedProvider, setSelectedProvider] = useState<ProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [odiaMode, setOdiaMode] = useState('educational');
   const [voice, setVoice] = useState('Charon');
   const [title, setTitle] = useState('Odia Studio Narration');
@@ -97,6 +108,7 @@ export function OdiaStudioView({
           text: script,
           targetLanguage: 'or-IN',
           action,
+          provider: selectedProvider && selectedProvider !== 'elevenlabs' ? selectedProvider : undefined,
         }),
       });
       const json = await res.json();
@@ -136,12 +148,13 @@ export function OdiaStudioView({
           projectId: projectId ? Number(projectId) : null,
           useVoiceDesignModel: true,
           analyticsCategory: 'Indian Voice Studio',
+          provider: selectedProvider || undefined,
+          model: selectedModel || undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Odia speech generation failed.');
 
-      onCreditsUpdated(json.creditsBalance);
       onGenerationCreated(json.generation);
       if (json.fallbackNotice) setFallbackNote(json.fallbackNotice);
 
@@ -168,6 +181,19 @@ export function OdiaStudioView({
           Dedicated workspace for Odia storytelling, education, news, poetry, advertisements, and Odia-English mixed narration.
         </p>
       </div>
+
+      <ProviderSelectorBar
+        capability="tts"
+        selectedProvider={selectedProvider}
+        selectedModel={selectedModel}
+        onChangeProvider={setSelectedProvider}
+        onChangeModel={setSelectedModel}
+        connections={providerConnections}
+        preferences={providerPreferences}
+        isAuthenticated={isAuthenticated}
+        onOpenConnections={onOpenConnections}
+        onSignIn={onRequireAuth}
+      />
 
       {/* Sample Prompts */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -263,8 +289,8 @@ export function OdiaStudioView({
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ECECF1]">
-              <span className="text-xs text-[#777783]">
-                Script Engine: Unicode Odia (ଓଡ଼ିଆ) + Gemini 3.8 TTS
+              <span className="text-xs text-[#777783] font-mono-tabular">
+                Unicode Odia (ଓଡ଼ିଆ) · {countGraphemes(script)} graphemes
               </span>
               <button
                 type="button"

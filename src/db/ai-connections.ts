@@ -1,7 +1,13 @@
-import { and, eq, desc } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from './index.ts';
-import { userAiConnections, conversionEvents } from './schema.ts';
-import { CredentialStorageError, decryptSecret, encryptSecret, maskApiKey, computeKeyFingerprint } from '../server/encryption.ts';
+import { userAiConnections } from './schema.ts';
+import {
+  CredentialStorageError,
+  decryptSecret,
+  encryptSecret,
+  maskApiKey,
+  computeKeyFingerprint,
+} from '../server/encryption.ts';
 import { recordConversionEvent } from './repository.ts';
 
 export async function getUserAiConnection(userId: number) {
@@ -11,37 +17,37 @@ export async function getUserAiConnection(userId: number) {
     .where(eq(userAiConnections.userId, userId))
     .limit(1);
 
-  if (rows.length === 0) {
+  if (rows.length === 0 || rows[0].connectionType !== 'gemini_api_key') {
     return {
-      connectionType: 'managed' as const,
+      connectionType: 'none' as const,
       provider: 'gemini',
-      credentialStatus: 'active' as const,
+      credentialStatus: 'unconnected' as const,
       googleAccountEmail: '',
       googleProjectId: '',
       maskedKey: '',
       keyFingerprint: '',
-      connectedAt: new Date().toISOString(),
+      connectedAt: null,
       lastValidatedAt: null,
     };
   }
 
   const conn = rows[0];
-  let maskedKey = '';
-  if (conn.connectionType === 'gemini_api_key') {
-    if (!conn.encryptedCredentials) {
-      throw new CredentialStorageError('CREDENTIAL_CIPHERTEXT_INVALID');
-    }
-    const plain = await decryptSecret(conn.encryptedCredentials, `legacy-user-ai:${userId}`, conn.encryptionKeyVersion);
-    maskedKey = maskApiKey(plain);
+  if (!conn.encryptedCredentials) {
+    throw new CredentialStorageError('CREDENTIAL_CIPHERTEXT_INVALID');
   }
+  const plain = await decryptSecret(
+    conn.encryptedCredentials,
+    `legacy-user-ai:${userId}`,
+    conn.encryptionKeyVersion,
+  );
 
   return {
-    connectionType: conn.connectionType as 'managed' | 'google_oauth' | 'gemini_api_key',
+    connectionType: 'gemini_api_key' as const,
     provider: conn.provider,
     credentialStatus: conn.credentialStatus as 'active' | 'invalid' | 'expired',
     googleAccountEmail: conn.googleAccountEmail,
     googleProjectId: conn.googleProjectId,
-    maskedKey,
+    maskedKey: maskApiKey(plain),
     keyFingerprint: conn.keyFingerprint,
     connectedAt: conn.connectedAt.toISOString(),
     lastValidatedAt: conn.lastValidatedAt?.toISOString() ?? null,
@@ -111,17 +117,17 @@ export async function removeUserAiConnection(userId: number) {
   await db
     .update(userAiConnections)
     .set({
-      connectionType: 'managed',
+      connectionType: 'none',
       encryptedCredentials: '',
       keyFingerprint: '',
       googleAccountEmail: '',
       googleProjectId: '',
-      credentialStatus: 'active',
+      credentialStatus: 'unconnected',
       updatedAt: new Date(),
     })
     .where(eq(userAiConnections.userId, userId));
 
-  return { connectionType: 'managed' as const };
+  return { connectionType: 'none' as const };
 }
 
 export async function getDecryptedApiKeyForUser(userId: number): Promise<string | null> {
@@ -139,5 +145,9 @@ export async function getDecryptedApiKeyForUser(userId: number): Promise<string 
     throw new CredentialStorageError('CREDENTIAL_CIPHERTEXT_INVALID');
   }
 
-  return decryptSecret(rows[0].encryptedCredentials, `legacy-user-ai:${userId}`, rows[0].encryptionKeyVersion);
+  return decryptSecret(
+    rows[0].encryptedCredentials,
+    `legacy-user-ai:${userId}`,
+    rows[0].encryptionKeyVersion,
+  );
 }

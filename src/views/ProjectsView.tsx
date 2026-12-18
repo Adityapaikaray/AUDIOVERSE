@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import {
+  Check,
   FolderPlus,
   Loader2,
+  Pencil,
   Play,
   Sliders,
   Trash2,
+  X,
 } from 'lucide-react';
 import { authFetch } from '../lib/firebase';
 import { formatIndianDate } from '../lib/i18n';
@@ -16,6 +19,7 @@ interface ProjectsViewProps {
   projects: ProjectRecord[];
   generations: GenerationRecord[];
   onProjectCreated: (project: ProjectRecord) => void;
+  onProjectUpdated?: (project: ProjectRecord) => void;
   onProjectDeleted: (id: number) => void;
   onPlayTrack: (track: ActiveAudioTrack) => void;
   onOpenInEditor: (track: ActiveAudioTrack) => void;
@@ -30,6 +34,7 @@ export function ProjectsView({
   projects,
   generations,
   onProjectCreated,
+  onProjectUpdated,
   onProjectDeleted,
   onPlayTrack,
   onOpenInEditor,
@@ -41,6 +46,9 @@ export function ProjectsView({
   const [category, setCategory] = useState('Voiceover');
   const [isCreating, setIsCreating] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,6 +93,30 @@ export function ProjectsView({
       onToast('info', 'Project deleted. Clips remain in Generation History.');
     } catch (err: unknown) {
       onToast('error', err instanceof Error ? err.message : 'Delete failed.');
+    }
+  };
+
+  const handleRenameSave = async (project: ProjectRecord) => {
+    const trimmed = editTitle.trim();
+    if (trimmed.length < 2) {
+      onToast('error', 'Project title must be at least 2 characters.');
+      return;
+    }
+    setIsSavingEdit(true);
+    try {
+      const res = await authFetch(`/api/projects/${project.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title: trimmed }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to rename project.');
+      onProjectUpdated?.(json.project);
+      setEditingId(null);
+      onToast('success', 'Project updated.');
+    } catch (err: unknown) {
+      onToast('error', err instanceof Error ? err.message : 'Update failed.');
+    } finally {
+      setIsSavingEdit(false);
     }
   };
 
@@ -198,25 +230,71 @@ export function ProjectsView({
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="text-sm font-semibold text-[#252432] truncate">
-                            {p.title}
-                          </h3>
+                        <div className="min-w-0 flex-1">
+                          {editingId === p.id ? (
+                            <div
+                              className="flex items-center gap-1.5"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                type="text"
+                                value={editTitle}
+                                onChange={(e) => setEditTitle(e.target.value)}
+                                className="w-full rounded-lg bg-white border border-[#8175C9] px-2.5 py-1 text-xs text-[#252432] focus:outline-none"
+                                aria-label="Edit project title"
+                              />
+                              <button
+                                type="button"
+                                disabled={isSavingEdit}
+                                onClick={() => void handleRenameSave(p)}
+                                className="p-1.5 rounded-lg bg-[#8175C9] text-white"
+                                aria-label="Save project title"
+                              >
+                                <Check className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingId(null)}
+                                className="p-1.5 rounded-lg bg-white border border-[#ECECF1] text-[#777783]"
+                                aria-label="Cancel edit"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <h3 className="text-sm font-semibold text-[#252432] truncate">
+                              {p.title}
+                            </h3>
+                          )}
                           <p className="text-xs text-[#777783] mt-0.5">
                             {p.category} · <span className="font-mono-tabular">{p.clipCount ?? 0}</span> clips
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleDelete(p.id);
-                          }}
-                          className="p-1.5 rounded-lg text-[#777783] hover:text-[#C84655] hover:bg-white"
-                          aria-label={`Delete ${p.title}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingId(p.id);
+                              setEditTitle(p.title);
+                            }}
+                            className="p-1.5 rounded-lg text-[#777783] hover:text-[#8175C9] hover:bg-white"
+                            aria-label={`Rename ${p.title}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" strokeWidth={1.6} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleDelete(p.id);
+                            }}
+                            className="p-1.5 rounded-lg text-[#777783] hover:text-[#C84655] hover:bg-white"
+                            aria-label={`Delete ${p.title}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                          </button>
+                        </div>
                       </div>
                       {p.description && (
                         <p className="text-xs text-[#777783] mt-2 line-clamp-2">{p.description}</p>

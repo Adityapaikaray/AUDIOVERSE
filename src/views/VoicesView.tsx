@@ -11,6 +11,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { authFetch } from '../lib/firebase';
+import { ProviderSelectorBar } from '../components/ProviderSelectorBar';
 import {
   INDIAN_VOICE_STYLES,
   LANGUAGES,
@@ -18,6 +19,9 @@ import {
   type CustomVoiceRecord,
   type IndianRegion,
   type NavViewId,
+  type ProviderConnectionSummary,
+  type ProviderId,
+  type ProviderPreferences,
 } from '../types/studio';
 import type { ActiveAudioTrack } from '../components/MiniPlayerBar';
 
@@ -26,10 +30,12 @@ interface VoicesViewProps {
   isAuthenticated: boolean;
   favoriteVoiceIds: string[];
   customVoices: CustomVoiceRecord[];
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences;
+  onOpenConnections?: () => void;
   onToggleFavoriteLocal: (voiceId: string, favorited: boolean) => void;
   onCustomVoiceAdded: (voice: CustomVoiceRecord) => void;
   onCustomVoiceDeleted: (id: number) => void;
-  onCreditsUpdated: (balance: number) => void;
   onPlayTrack: (track: ActiveAudioTrack) => void;
   onNavigate: (view: NavViewId) => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -52,15 +58,19 @@ export function VoicesView({
   isAuthenticated,
   favoriteVoiceIds,
   customVoices,
+  providerConnections = [],
+  providerPreferences,
+  onOpenConnections = () => {},
   onToggleFavoriteLocal,
   onCustomVoiceAdded,
   onCustomVoiceDeleted,
-  onCreditsUpdated,
   onPlayTrack,
   onNavigate,
   onToast,
   onRequireAuth,
 }: VoicesViewProps) {
+  const [selectedProvider, setSelectedProvider] = useState<ProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [filterTab, setFilterTab] = useState<string>(
     initialSection === 'studio' ? 'custom' : 'all',
   );
@@ -124,11 +134,12 @@ export function VoicesView({
           stylePrompt,
           isPreview: true,
           analyticsCategory: 'Indian Voice Studio',
+          provider: selectedProvider || undefined,
+          model: selectedModel || undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Preview failed.');
-      onCreditsUpdated(json.creditsBalance);
       onPlayTrack({
         id: `preview-${id}`,
         title: `${name} — Voice Sample`,
@@ -221,6 +232,19 @@ export function VoicesView({
           Verified studio voices organized across North, East, South, West, and Northeast India with custom persona design.
         </p>
       </div>
+
+      <ProviderSelectorBar
+        capability={initialSection === 'studio' ? 'voice_design' : 'tts'}
+        selectedProvider={selectedProvider}
+        selectedModel={selectedModel}
+        onChangeProvider={setSelectedProvider}
+        onChangeModel={setSelectedModel}
+        connections={providerConnections}
+        preferences={providerPreferences}
+        isAuthenticated={isAuthenticated}
+        onOpenConnections={onOpenConnections}
+        onSignIn={onRequireAuth}
+      />
 
       {/* Regional Filter Tabs */}
       <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white border border-[#ECECF1] w-fit max-w-full luxury-shadow">
@@ -341,7 +365,7 @@ export function VoicesView({
                     ) : (
                       <Volume2 className="w-3.5 h-3.5 text-[#8175C9]" strokeWidth={1.6} />
                     )}
-                    <span>Preview (2 cr)</span>
+                    <span>Preview Voice</span>
                   </button>
                   <button
                     type="button"

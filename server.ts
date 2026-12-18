@@ -5,37 +5,64 @@ import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
-  adminAdjustUserCredits,
   assignGenerationProject,
   createCustomVoiceForUser,
   createGenerationRecord,
   createProjectForUser,
-  deductCreditsAtomically,
   deleteCustomVoiceForUser,
   deleteGenerationForUser,
   deleteProjectForUser,
   getAdminOverview,
-  getCreditAnalyticsForUser,
   getDashboardData,
   getGenerationsForUser,
   getOrCreateUser,
   getProjectsForUser,
   recordConversionEvent,
-  refundCreditsAtomically,
   toggleFavoriteVoice,
+  updateProjectForUser,
 } from './src/db/repository.ts';
 import {
+  getDecryptedApiKeyForUser,
+  getUserAiConnection,
+  removeUserAiConnection,
+  saveUserApiKeyConnection,
+} from './src/db/ai-connections.ts';
+import {
+  deleteProviderConnection,
+  getProviderKey,
+  listProviderConnections,
+  recordProviderValidation,
+  saveProviderConnection,
+  touchProviderLastUsed,
+  type ProviderId,
+} from './src/db/provider-connections.ts';
+import { getProviderPreferences, saveProviderPreferences } from './src/db/provider-preferences.ts';
+import { getByokUsageSummary, recordByokUsageEvent, type UsageTimeframe } from './src/db/byok-usage.ts';
+import {
   generateCreativeScriptWithGemini,
+  generateCreativeScriptWithOpenAi,
   generateSfxRecipeWithGemini,
+  generateSfxRecipeWithOpenAi,
   generateSpeechWithElevenLabs,
   generateSpeechWithGemini,
   generateSpeechWithOpenAi,
-  hasUserGeminiByokKey,
   prepareIndianScriptWithGemini,
+  prepareIndianScriptWithOpenAi,
+  ProviderUpstreamError,
   transcribeAudioWithGemini,
   transcribeAudioWithOpenAi,
   translateScriptWithGemini,
+  translateScriptWithOpenAi,
 } from './src/server/ai-providers.ts';
+import { CredentialStorageError, getEncryptionStorageStatus } from './src/server/encryption.ts';
+import {
+  ALL_CAPABILITIES,
+  countGraphemes,
+  isValidProviderId,
+  PROVIDER_REGISTRY,
+  type ProviderCapabilityId,
+} from './src/server/provider-registry.ts';
+import { ProviderRoutingError, resolveByokProviderRoute } from './src/server/provider-router.ts';
 import { checkRateLimit } from './src/server/rate-limit.ts';
 import {
   BLOG_POSTS,
@@ -44,10 +71,8 @@ import {
   getRouteSeoMetadata,
 } from './src/lib/seo-catalog.ts';
 import {
-  CREDIT_USAGE_CATEGORIES,
   LANGUAGES,
   SFX_CATEGORIES,
-  type CreditAnalyticsRange,
   type SfxCategory,
 } from './src/types/studio.ts';
 
@@ -272,7 +297,7 @@ app.get(/^\/google([a-zA-Z0-9]+)\.html$/, (req, res, next) => {
   next();
 });
 
-const ALLOWED_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
+const ALLOWED_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr', 'alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer', 'coral', 'sage', 'ash']);
 const ALLOWED_LANGUAGES = new Set(LANGUAGES.map((l) => l.code));
 const ALLOWED_PROJECT_CATEGORIES = new Set([
   'Voiceover',
@@ -282,8 +307,143 @@ const ALLOWED_PROJECT_CATEGORIES = new Set([
   'Mix',
 ]);
 
+function credentialStorageFailure(error: unknown): { status: number; code: string; message: string } {
+  if (!(error instanceof CredentialStorageError)) {
+    return {
+      status: 503,
+      code: 'CREDENTIAL_STORAGE_UNAVAILABLE',
+      message: 'Secure credential storage is temporarily unavailable. Please try again later.',
+    };
+  }
+  const messages: Record<CredentialStorageError['code'], string> = {
+    ENCRYPTION_KEY_MISSING: 'Secure credential encryption key is not configured on the server (ENCRYPTION_MASTER_KEY). Contact the administrator.',
+    ENCRYPTION_KEY_TOO_SHORT: 'Server encryption master key does not meet the 32-character minimum requirement.',
+    ENCRYPTION_KEY_VERSION_UNAVAILABLE: 'The encryption key version for this saved credential is missing from the server keyring. Reconnect your API key.',
+    KMS_CONFIG_MISSING: 'Cloud KMS configuration is incomplete on the server. Set KMS env vars or ENCRYPTION_MASTER_KEY.',
+    KMS_IDENTITY_UNAVAILABLE: 'The server identity could not access Cloud KMS.',
+    KMS_PERMISSION_DENIED: 'Cloud KMS encrypt/decrypt permission is missing for this runtime identity. Grant roles/cloudkms.cryptoKeyEncrypterDecrypter or set ENCRYPTION_PROVIDER=env with ENCRYPTION_MASTER_KEY.',
+    KMS_KEY_NOT_FOUND: 'Configured Cloud KMS crypto key was not found.',
+    KMS_UNAVAILABLE: 'Cloud KMS is temporarily unavailable. Try again shortly.',
+    LEGACY_KEY_UNAVAILABLE: 'A saved legacy credential requires its original encryption key.',
+    CREDENTIAL_CIPHERTEXT_INVALID: 'A saved credential could not be verified or decrypted. Reconnect that provider API key.',
+  };
+  return { status: 503, code: error.code, message: messages[error.code] };
+}
+
+function sendAiRouteError(res: express.Response, error: unknown, fallbackMsg: string) {
+  if (error instanceof ProviderRoutingError) {
+    res.status(error.status).json({
+      error: error.message,
+      code: error.code,
+      details: error.details,
+    });
+    return;
+  }
+  if (error instanceof CredentialStorageError) {
+    const failure = credentialStorageFailure(error);
+    res.status(failure.status).json({
+      error: failure.message,
+      code: failure.code,
+    });
+    return;
+  }
+  if (error instanceof ProviderUpstreamError) {
+    const status = error.httpStatus === 401 || error.httpStatus === 403 ? 403 : error.httpStatus === 429 ? 429 : 502;
+    res.status(status).json({
+      error: error.message,
+      code: error.code,
+      provider: error.provider,
+    });
+    return;
+  }
+  res.status(502).json({
+    error: fallbackMsg,
+    code: 'PROVIDER_REQUEST_FAILED',
+  });
+}
+
+async function handleProviderFailureBookkeeping(
+  userId: number,
+  provider: ProviderId,
+  model: string,
+  capability: ProviderCapabilityId,
+  err: unknown,
+  meta?: { characterCount?: number; language?: string },
+) {
+  const errorCode =
+    err instanceof ProviderUpstreamError
+      ? err.code
+      : err instanceof CredentialStorageError
+        ? err.code
+        : 'PROVIDER_REQUEST_FAILED';
+
+  if (err instanceof ProviderUpstreamError && (err.httpStatus === 401 || err.httpStatus === 403)) {
+    await recordProviderValidation(userId, provider, false).catch(() => {});
+  }
+
+  await recordByokUsageEvent({
+    userId,
+    provider,
+    model,
+    capability,
+    status: 'error',
+    errorCode,
+    characterCount: meta?.characterCount ?? 0,
+    language: meta?.language ?? '',
+  });
+}
+
+async function validateProviderKey(provider: ProviderId, key: string): Promise<boolean> {
+  const response = await fetch(
+    provider === 'openai'
+      ? 'https://api.openai.com/v1/models'
+      : provider === 'gemini'
+        ? 'https://generativelanguage.googleapis.com/v1beta/models'
+        : 'https://api.elevenlabs.io/v1/user',
+    {
+      headers:
+        provider === 'openai'
+          ? { Authorization: `Bearer ${key}` }
+          : provider === 'gemini'
+            ? { 'x-goog-api-key': key }
+            : { 'xi-api-key': key },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (response.status === 429 || response.status >= 500) {
+    throw new Error('PROVIDER_UNAVAILABLE');
+  }
+  return response.ok;
+}
+
+function stripCreditsField<T extends { creditsUsed?: unknown }>(row: T): Omit<T, 'creditsUsed'> {
+  const { creditsUsed: _removed, ...rest } = row;
+  return rest;
+}
+
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'audioverse-ai' });
+  const storage = getEncryptionStorageStatus();
+  res.json({
+    status: 'ok',
+    service: 'audioverse-ai',
+    architecture: 'byok',
+    credentialStorageConfigured: storage.configured,
+    credentialStorageMode: storage.mode,
+  });
+});
+
+app.get('/api/providers/capabilities', (_req, res) => {
+  const storage = getEncryptionStorageStatus();
+  res.json({
+    providers: PROVIDER_REGISTRY,
+    capabilities: ALL_CAPABILITIES,
+    storage: {
+      configured: storage.configured,
+      mode: storage.mode,
+      activeKeyVersion: storage.activeKeyVersion,
+      code: storage.code ?? null,
+    },
+  });
 });
 
 async function syncAuthenticatedUser(req: AuthRequest) {
@@ -303,8 +463,16 @@ async function syncAuthenticatedUser(req: AuthRequest) {
 app.get('/api/studio/bootstrap', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
-    const dashboard = await getDashboardData(user);
-    res.json(dashboard);
+    const [dashboard, connections, preferences] = await Promise.all([
+      getDashboardData(user),
+      listProviderConnections(user.id),
+      getProviderPreferences(user.id),
+    ]);
+    res.json({
+      ...dashboard,
+      providerConnections: connections,
+      providerPreferences: preferences,
+    });
   } catch (error: unknown) {
     console.error('Bootstrap error:', error);
     const message = error instanceof Error ? error.message : 'Failed to load studio';
@@ -312,67 +480,27 @@ app.get('/api/studio/bootstrap', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-import {
-  getUserAiConnection,
-  saveUserApiKeyConnection,
-  removeUserAiConnection,
-  getDecryptedApiKeyForUser,
-} from './src/db/ai-connections.ts';
-import { GoogleGenAI } from '@google/genai';
-import { CredentialStorageError } from './src/server/encryption.ts';
-import { creditsForGeneration } from './src/server/credential-selection.ts';
-import {
-  deleteProviderConnection,
-  getProviderKey,
-  hasProviderConnection,
-  listProviderConnections,
-  recordProviderValidation,
-  saveProviderConnection,
-  type ProviderId,
-} from './src/db/provider-connections.ts';
-
-const PROVIDERS: Record<ProviderId, { name: string }> = {
-  openai: { name: 'OpenAI' },
-  gemini: { name: 'Google Gemini' },
-  elevenlabs: { name: 'ElevenLabs' },
-};
-function credentialStorageFailure(error: unknown): { status: number; message: string } {
-  if (!(error instanceof CredentialStorageError)) return { status: 503, message: 'Credential storage is unavailable. Please try again later.' };
-  const messages: Record<CredentialStorageError['code'], string> = {
-    KMS_CONFIG_MISSING: 'Secure key storage is not configured. Contact the AUDIOVERSE administrator.',
-    KMS_IDENTITY_UNAVAILABLE: 'The server identity could not access secure key storage. Contact the AUDIOVERSE administrator.',
-    KMS_PERMISSION_DENIED: 'Secure key storage permission is missing. Contact the AUDIOVERSE administrator.',
-    KMS_KEY_NOT_FOUND: 'Secure key storage is misconfigured. Contact the AUDIOVERSE administrator.',
-    KMS_UNAVAILABLE: 'Secure key storage is temporarily unavailable. Please try again later.',
-    LEGACY_KEY_UNAVAILABLE: 'An existing saved credential needs its previous encryption key. Contact the AUDIOVERSE administrator.',
-    CREDENTIAL_CIPHERTEXT_INVALID: 'A saved credential could not be decrypted. Reconnect that provider key.',
-  };
-  return { status: 503, message: messages[error.code] };
-}
-const isProviderId = (value: unknown): value is ProviderId =>
-  typeof value === 'string' && Object.hasOwn(PROVIDERS, value);
-
-async function validateProviderKey(provider: ProviderId, key: string): Promise<boolean> {
-  const response = await fetch(
-    provider === 'openai' ? 'https://api.openai.com/v1/models'
-      : provider === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta/models'
-        : 'https://api.elevenlabs.io/v1/user',
-    {
-      headers: provider === 'openai' ? { Authorization: `Bearer ${key}` }
-        : provider === 'gemini' ? { 'x-goog-api-key': key }
-          : { 'xi-api-key': key },
-      signal: AbortSignal.timeout(10_000),
-    },
-  );
-  if (response.status === 429 || response.status >= 500) throw new Error('PROVIDER_UNAVAILABLE');
-  return response.ok;
-}
+/* ==================== PROVIDER CONNECTIONS & ROUTING PREFERENCES ==================== */
 
 app.get('/api/settings/provider-connections', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ connections: await listProviderConnections(user.id) });
+    const storage = getEncryptionStorageStatus();
+    const [connections, preferences] = await Promise.all([
+      listProviderConnections(user.id),
+      getProviderPreferences(user.id),
+    ]);
+    res.json({
+      connections,
+      preferences,
+      storage: {
+        configured: storage.configured,
+        mode: storage.mode,
+        activeKeyVersion: storage.activeKeyVersion,
+        code: storage.code ?? null,
+      },
+    });
   } catch {
     res.status(500).json({ error: 'Unable to load provider connections.' });
   }
@@ -383,22 +511,52 @@ app.post('/api/settings/provider-connections', requireAuth, async (req: AuthRequ
     const user = await syncAuthenticatedUser(req);
     res.setHeader('Cache-Control', 'no-store');
     const rate = checkRateLimit(`provider_key:${user.uid}`, 10, 60_000);
-    if (!rate.allowed) { res.status(429).json({ error: 'Too many connection attempts. Please wait and try again.' }); return; }
-    const { provider, apiKey } = req.body ?? {};
-    if (!isProviderId(provider) || typeof apiKey !== 'string' || apiKey.trim().length < 12 || apiKey.length > 512) {
-      res.status(400).json({ error: 'Choose a supported provider and enter a valid API key.' }); return;
+    if (!rate.allowed) {
+      res.status(429).json({ error: 'Too many connection attempts. Please wait and try again.' });
+      return;
     }
+
+    const storage = getEncryptionStorageStatus();
+    if (!storage.configured) {
+      const failure = credentialStorageFailure(
+        new CredentialStorageError(storage.code ?? 'ENCRYPTION_KEY_MISSING'),
+      );
+      res.status(failure.status).json({ error: failure.message, code: failure.code });
+      return;
+    }
+
+    const { provider, apiKey } = req.body ?? {};
+    if (!isValidProviderId(provider) || typeof apiKey !== 'string' || apiKey.trim().length < 12 || apiKey.length > 512) {
+      res.status(400).json({ error: 'Choose a supported provider and enter a valid API key.' });
+      return;
+    }
+
     let valid: boolean;
-    try { valid = await validateProviderKey(provider, apiKey.trim()); }
-    catch { res.status(502).json({ error: `${PROVIDERS[provider].name} is temporarily unavailable. Try again later.` }); return; }
-    if (!valid) { res.status(400).json({ error: `${PROVIDERS[provider].name} could not verify this key. Check it and try again.` }); return; }
+    try {
+      valid = await validateProviderKey(provider, apiKey.trim());
+    } catch {
+      res.status(502).json({
+        error: `${PROVIDER_REGISTRY[provider].name} could not be reached right now. Try again shortly.`,
+      });
+      return;
+    }
+    if (!valid) {
+      res.status(400).json({
+        error: `${PROVIDER_REGISTRY[provider].name} rejected this API key. Check the key and permissions.`,
+      });
+      return;
+    }
+
     const connection = await saveProviderConnection(user.id, provider, apiKey.trim());
     res.setHeader('Cache-Control', 'no-store');
     res.json({ success: true, connection });
   } catch (error) {
     const failure = credentialStorageFailure(error);
-    console.error('Provider credential persistence failed:', error instanceof CredentialStorageError ? error.code : 'DATABASE_UNAVAILABLE');
-    res.status(failure.status).json({ error: failure.message });
+    console.error(
+      'Provider credential persistence failed:',
+      error instanceof CredentialStorageError ? error.code : 'DATABASE_UNAVAILABLE',
+    );
+    res.status(failure.status).json({ error: failure.message, code: failure.code });
   }
 });
 
@@ -407,23 +565,47 @@ app.post('/api/settings/provider-connections/test', requireAuth, async (req: Aut
     const user = await syncAuthenticatedUser(req);
     res.setHeader('Cache-Control', 'no-store');
     const { provider } = req.body ?? {};
-    if (!isProviderId(provider)) { res.status(400).json({ error: 'Choose a supported provider.' }); return; }
+    if (!isValidProviderId(provider)) {
+      res.status(400).json({ error: 'Choose a supported provider.' });
+      return;
+    }
+
     const key = await getProviderKey(user.id, provider);
-    if (!key) { res.status(404).json({ error: 'No saved connection exists for this provider.' }); return; }
+    if (!key) {
+      res.status(404).json({ error: 'No saved connection exists for this provider.' });
+      return;
+    }
+
     const rate = checkRateLimit(`provider_test:${user.uid}`, 20, 60_000);
-    if (!rate.allowed) { res.status(429).json({ error: 'Too many connection tests. Please wait and try again.' }); return; }
+    if (!rate.allowed) {
+      res.status(429).json({ error: 'Too many connection tests. Please wait and try again.' });
+      return;
+    }
+
     let valid: boolean;
-    try { valid = await validateProviderKey(provider, key); }
-    catch { res.status(502).json({ error: `${PROVIDERS[provider].name} is temporarily unavailable. Try again later.` }); return; }
+    try {
+      valid = await validateProviderKey(provider, key);
+    } catch {
+      res.status(502).json({
+        error: `${PROVIDER_REGISTRY[provider].name} is temporarily unreachable. Try again shortly.`,
+      });
+      return;
+    }
+
     await recordProviderValidation(user.id, provider, valid);
     res.setHeader('Cache-Control', 'no-store');
-    if (!valid) { res.status(400).json({ error: `${PROVIDERS[provider].name} rejected the saved key. Please check the key.` }); return; }
-    res.json({ success: true, message: `${PROVIDERS[provider].name} connection verified.` });
+    if (!valid) {
+      res.status(400).json({
+        error: `${PROVIDER_REGISTRY[provider].name} rejected the saved key. Please replace it.`,
+      });
+      return;
+    }
+    res.json({ success: true, message: `${PROVIDER_REGISTRY[provider].name} connection verified.` });
   } catch (error) {
     if (error instanceof CredentialStorageError) {
       console.error('Provider credential decryption failed:', error.code);
       const failure = credentialStorageFailure(error);
-      res.status(failure.status).json({ error: failure.message });
+      res.status(failure.status).json({ error: failure.message, code: failure.code });
       return;
     }
     console.error('Provider connection test failed.');
@@ -435,14 +617,45 @@ app.delete('/api/settings/provider-connections/:provider', requireAuth, async (r
   try {
     const user = await syncAuthenticatedUser(req);
     res.setHeader('Cache-Control', 'no-store');
-    if (!isProviderId(req.params.provider)) { res.status(400).json({ error: 'Unsupported provider.' }); return; }
+    if (!isValidProviderId(req.params.provider)) {
+      res.status(400).json({ error: 'Unsupported provider.' });
+      return;
+    }
     await deleteProviderConnection(user.id, req.params.provider);
+    if (req.params.provider === 'gemini') {
+      await removeUserAiConnection(user.id).catch(() => {});
+    }
     res.json({ success: true });
   } catch {
     res.status(500).json({ error: 'Unable to remove provider connection.' });
   }
 });
 
+app.get('/api/settings/provider-preferences', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    res.json({ preferences: await getProviderPreferences(user.id) });
+  } catch {
+    res.status(500).json({ error: 'Unable to load routing preferences.' });
+  }
+});
+
+app.put('/api/settings/provider-preferences', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    const { defaultProvider, providerPriority, featurePreferences } = req.body ?? {};
+    const saved = await saveProviderPreferences(user.id, {
+      defaultProvider,
+      providerPriority,
+      featurePreferences,
+    });
+    res.json({ success: true, preferences: saved });
+  } catch {
+    res.status(500).json({ error: 'Unable to save routing preferences.' });
+  }
+});
+
+// Legacy single-provider Gemini settings routes kept strictly synchronized with BYOK storage
 app.get('/api/settings/ai-connection', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
@@ -451,8 +664,7 @@ app.get('/api/settings/ai-connection', requireAuth, async (req: AuthRequest, res
     res.json(conn);
   } catch (error: unknown) {
     const failure = credentialStorageFailure(error);
-    console.error('Get AI connection failed:', error instanceof CredentialStorageError ? error.code : 'DATABASE_UNAVAILABLE');
-    res.status(failure.status).json({ error: failure.message });
+    res.status(failure.status).json({ error: failure.message, code: failure.code });
   }
 });
 
@@ -473,25 +685,24 @@ app.post('/api/settings/gemini-key', requireAuth, async (req: AuthRequest, res) 
     }
 
     const trimmedKey = apiKey.trim();
-    // Validate key via test request to Gemini
+    let valid = false;
     try {
-      const testAi = new GoogleGenAI({ apiKey: trimmedKey });
-      await testAi.interactions.create({
-        model: 'gemini-4-hydrogen',
-        input: 'ping',
-        store: false,
-      });
-    } catch (testErr: unknown) {
+      valid = await validateProviderKey('gemini', trimmedKey);
+    } catch {
+      res.status(502).json({ error: 'Google Gemini could not be reached right now.' });
+      return;
+    }
+    if (!valid) {
       res.status(400).json({ error: 'Gemini could not verify this API key. Check it and try again.' });
       return;
     }
 
+    await saveProviderConnection(user.id, 'gemini', trimmedKey);
     const saved = await saveUserApiKeyConnection(user.id, trimmedKey);
     res.json({ success: true, ...saved });
   } catch (error: unknown) {
     const failure = credentialStorageFailure(error);
-    console.error('Save Gemini key failed:', error instanceof CredentialStorageError ? error.code : 'DATABASE_UNAVAILABLE');
-    res.status(failure.status).json({ error: failure.message });
+    res.status(failure.status).json({ error: failure.message, code: failure.code });
   }
 });
 
@@ -500,40 +711,29 @@ app.post('/api/settings/gemini-key/test', requireAuth, async (req: AuthRequest, 
     const user = await syncAuthenticatedUser(req);
     res.setHeader('Cache-Control', 'no-store');
     const { apiKey } = req.body ?? {};
-    const keyToTest = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : null;
-
-    let targetKey = keyToTest;
-    if (!targetKey) {
-      const conn = await getUserAiConnection(user.id);
-      if (conn.connectionType !== 'gemini_api_key') {
-        res.status(400).json({ error: 'No active Gemini API key found to test.' });
-        return;
-      }
-      const { getDecryptedApiKeyForUser } = await import('./src/db/ai-connections.ts');
-      targetKey = await getDecryptedApiKeyForUser(user.id);
-    }
+    const targetKey =
+      typeof apiKey === 'string' && apiKey.trim()
+        ? apiKey.trim()
+        : (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
 
     if (!targetKey) {
-      res.status(400).json({ error: 'API key is required for testing.' });
+      res.status(400).json({ error: 'No connected Gemini API key found to test.' });
       return;
     }
 
-    const testAi = new GoogleGenAI({ apiKey: targetKey });
-    await testAi.interactions.create({
-      model: 'gemini-4-hydrogen',
-      input: 'ping',
-      store: false,
-    });
-
-    res.json({ success: true, message: 'Gemini connected successfully.' });
+    const valid = await validateProviderKey('gemini', targetKey);
+    await recordProviderValidation(user.id, 'gemini', valid).catch(() => {});
+    if (!valid) {
+      res.status(400).json({ error: 'Google Gemini rejected this API key.' });
+      return;
+    }
+    res.json({ success: true, message: 'Gemini connection verified.' });
   } catch (error: unknown) {
     if (error instanceof CredentialStorageError) {
       const failure = credentialStorageFailure(error);
-      console.error('Test Gemini key storage failed:', error.code);
-      res.status(failure.status).json({ error: failure.message });
+      res.status(failure.status).json({ error: failure.message, code: failure.code });
       return;
     }
-    console.error('Test Gemini key failed.');
     res.status(502).json({ error: 'Gemini could not verify the API key. Check it and try again.' });
   }
 });
@@ -542,12 +742,36 @@ app.delete('/api/settings/ai-connection', requireAuth, async (req: AuthRequest, 
   try {
     const user = await syncAuthenticatedUser(req);
     res.setHeader('Cache-Control', 'no-store');
+    await deleteProviderConnection(user.id, 'gemini').catch(() => {});
     const cleared = await removeUserAiConnection(user.id);
     res.json({ success: true, ...cleared });
   } catch (error: unknown) {
-    console.error('Remove AI connection failed:', error instanceof CredentialStorageError ? error.code : 'DATABASE_UNAVAILABLE');
     const failure = credentialStorageFailure(error);
-    res.status(failure.status).json({ error: failure.message });
+    res.status(failure.status).json({ error: failure.message, code: failure.code });
+  }
+});
+
+/* ==================== BYOK USAGE TELEMETRY & CONVERSION ==================== */
+
+app.get('/api/usage/byok', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    const tf = req.query['timeframe'];
+    const timeframe: UsageTimeframe =
+      tf === '7d' || tf === '30d' || tf === '90d' || tf === '12m' ? tf : '30d';
+    const provParam = req.query['provider'];
+    const provider =
+      typeof provParam === 'string' && isValidProviderId(provParam) ? provParam : 'all';
+    const capParam = typeof req.query['capability'] === 'string' ? req.query['capability'] : 'all';
+
+    const summary = await getByokUsageSummary(user.id, {
+      timeframe,
+      provider,
+      capability: capParam === 'all' ? 'all' : (capParam as ProviderCapabilityId),
+    });
+    res.json(summary);
+  } catch {
+    res.status(500).json({ error: 'Failed to load BYOK usage telemetry.' });
   }
 });
 
@@ -564,7 +788,6 @@ app.post('/api/analytics/conversion', requireAuth, async (req: AuthRequest, res)
       eventType,
       toolId = 'studio',
       language = 'en-IN',
-      creditsUsed = 0,
       sourcePath = '/',
       metadata = {},
     } = req.body ?? {};
@@ -577,7 +800,7 @@ app.post('/api/analytics/conversion', requireAuth, async (req: AuthRequest, res)
       eventType: eventType as 'user_registered' | 'generation_success' | 'seo_landing_cta',
       toolId: typeof toolId === 'string' ? toolId : 'studio',
       language: typeof language === 'string' ? language : 'en-IN',
-      creditsUsed: Number(creditsUsed) || 0,
+      creditsUsed: 0,
       sourcePath: typeof sourcePath === 'string' ? sourcePath : '/',
       metadata: typeof metadata === 'object' && metadata !== null ? metadata : {},
     });
@@ -618,6 +841,8 @@ app.post('/api/analytics/conversion-public', async (req, res) => {
   }
 });
 
+/* ==================== STRICT BYOK AI GENERATION ENDPOINTS ==================== */
+
 app.post('/api/script/prepare', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
@@ -629,29 +854,86 @@ app.post('/api/script/prepare', requireAuth, async (req: AuthRequest, res) => {
       return;
     }
 
-    const { text, targetLanguage = 'hi-IN', action = 'transliterate', context = '' } = req.body ?? {};
+    const {
+      text,
+      targetLanguage = 'hi-IN',
+      action = 'transliterate',
+      context = '',
+      provider: requestedProvider,
+      model: requestedModel,
+    } = req.body ?? {};
+
     if (typeof text !== 'string' || text.trim().length < 2 || text.trim().length > 2500) {
       res.status(400).json({ error: 'Input text must be between 2 and 2,500 characters.' });
       return;
     }
-    const validLang = ALLOWED_LANGUAGES.has(targetLanguage) ? targetLanguage : 'hi-IN';
-    const validAction =
-      action === 'code_switch' || action === 'draft' ? action : 'transliterate';
 
-    const result = await prepareIndianScriptWithGemini(
-      {
-        text: text.trim(),
-        targetLanguage: validLang,
-        action: validAction,
-        context: typeof context === 'string' ? context.slice(0, 300) : '',
-      },
-      user.id,
-    );
-    res.json(result);
+    const validLang = ALLOWED_LANGUAGES.has(targetLanguage) ? targetLanguage : 'hi-IN';
+    const validAction = action === 'code_switch' || action === 'draft' ? action : 'transliterate';
+    const cleanText = text.trim();
+    const charCount = countGraphemes(cleanText);
+
+    const route = await resolveByokProviderRoute({
+      userId: user.id,
+      capability: 'script_prepare',
+      requestedProvider,
+      requestedModel,
+    });
+
+    try {
+      const result =
+        route.provider === 'openai'
+          ? await prepareIndianScriptWithOpenAi(route.apiKey, {
+              text: cleanText,
+              targetLanguage: validLang,
+              action: validAction,
+              context: typeof context === 'string' ? context.slice(0, 300) : '',
+              model: route.model,
+            })
+          : await prepareIndianScriptWithGemini(route.apiKey, {
+              text: cleanText,
+              targetLanguage: validLang,
+              action: validAction,
+              context: typeof context === 'string' ? context.slice(0, 300) : '',
+              model: route.model,
+            });
+
+      await Promise.all([
+        touchProviderLastUsed(user.id, route.provider),
+        recordByokUsageEvent({
+          userId: user.id,
+          provider: route.provider,
+          model: result.modelUsed,
+          capability: 'script_prepare',
+          status: 'success',
+          characterCount: charCount,
+          inputTokens: result.usage?.inputTokens,
+          outputTokens: result.usage?.outputTokens,
+          totalTokens: result.usage?.totalTokens,
+          language: validLang,
+        }),
+      ]);
+
+      res.json({
+        resultText: result.resultText,
+        notes: result.notes,
+        provider: route.provider,
+        modelUsed: result.modelUsed,
+        routeSource: route.source,
+      });
+    } catch (aiErr) {
+      await handleProviderFailureBookkeeping(
+        user.id,
+        route.provider,
+        route.model,
+        'script_prepare',
+        aiErr,
+        { characterCount: charCount, language: validLang },
+      );
+      sendAiRouteError(res, aiErr, 'Failed to prepare script with your connected AI provider.');
+    }
   } catch (error: unknown) {
-    console.error('Script prepare error:', error);
-    const message = error instanceof Error ? error.message : 'Failed to prepare script.';
-    res.status(502).json({ error: message });
+    sendAiRouteError(res, error, 'Unable to resolve AI provider for script assistant.');
   }
 });
 
@@ -679,14 +961,15 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
       projectId = null,
       useVoiceDesignModel = false,
       isPreview = false,
-      analyticsCategory = '',
+      provider: requestedProvider,
+      model: requestedModel,
     } = req.body ?? {};
 
     if (typeof text !== 'string' || text.trim().length < 2 || text.trim().length > 4000) {
       res.status(400).json({ error: 'Script text must be between 2 and 4,000 characters.' });
       return;
     }
-    if (!ALLOWED_VOICES.has(voice)) {
+    if (typeof voice !== 'string' || (!ALLOWED_VOICES.has(voice) && voice.length < 2)) {
       res.status(400).json({ error: 'Invalid voice selection.' });
       return;
     }
@@ -697,120 +980,90 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
 
     const cleanLanguage = ALLOWED_LANGUAGES.has(language) ? language : 'en-IN';
     const cleanText = text.trim();
-    const characterCount = Array.from(cleanText).length;
+    const characterCount = countGraphemes(cleanText);
+    const capability: ProviderCapabilityId =
+      mode === 'dialogue' ? 'dialogue' : useVoiceDesignModel ? 'voice_design' : 'tts';
 
-    const requestedProvider = typeof req.body?.provider === 'string' ? req.body.provider.toLowerCase() : '';
-    let chosenProvider = 'managed';
-    let byokKey: string | null = null;
-
-    if (requestedProvider && !['managed', 'openai', 'gemini', 'elevenlabs'].includes(requestedProvider)) {
-      res.status(400).json({ error: 'Choose a supported speech provider.' });
-      return;
-    }
-    if (requestedProvider === 'openai') {
-      byokKey = await getProviderKey(user.id, 'openai');
-      if (!byokKey) {
-        res.status(400).json({ error: 'OpenAI API key not connected. Connect it in API Connections first.' });
-        return;
-      }
-      chosenProvider = 'openai';
-    } else if (requestedProvider === 'elevenlabs') {
-      byokKey = await getProviderKey(user.id, 'elevenlabs');
-      if (!byokKey) {
-        res.status(400).json({ error: 'ElevenLabs API key not connected. Connect it in API Connections first.' });
-        return;
-      }
-      chosenProvider = 'elevenlabs';
-    } else if (requestedProvider === 'gemini') {
-      byokKey = (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
-      if (!byokKey) {
-        res.status(400).json({ error: 'Gemini API key not connected. Connect it in API Connections first.' });
-        return;
-      }
-      chosenProvider = 'gemini';
-    } else if (requestedProvider === 'managed') {
-      chosenProvider = 'managed';
-    } else {
-      const geminiByok = (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
-      if (geminiByok) {
-        byokKey = geminiByok;
-        chosenProvider = 'gemini';
-      } else if (!requestedProvider) {
-        const openAiKey = await getProviderKey(user.id, 'openai');
-        const elevenLabsKey = openAiKey ? null : await getProviderKey(user.id, 'elevenlabs');
-        if (openAiKey) {
-          byokKey = openAiKey;
-          chosenProvider = 'openai';
-        } else if (elevenLabsKey) {
-          byokKey = elevenLabsKey;
-          chosenProvider = 'elevenlabs';
-        }
-      }
-    }
-
-    const isByok = Boolean(byokKey);
-    const creditCost = isByok ? 0 : isPreview ? 2 : Math.max(1, characterCount);
-    const validAnalyticsCategory = CREDIT_USAGE_CATEGORIES.includes(analyticsCategory)
-      ? analyticsCategory
-      : '';
-
-    let debitedUser = user;
-    if (creditCost > 0) {
-      const txReason = isPreview
-        ? `Voice preview (${voice})${validAnalyticsCategory ? ` · ${validAnalyticsCategory}` : ''}`
-        : `${validAnalyticsCategory || 'TTS generation'} (${cleanLanguage})`;
-
-      const debited = await deductCreditsAtomically(user.id, creditCost, txReason);
-      if (!debited) {
-        res.status(402).json({
-          error: `Insufficient credits. This generation requires ${creditCost} credits.`,
-        });
-        return;
-      }
-      debitedUser = debited;
-    }
+    const route = await resolveByokProviderRoute({
+      userId: user.id,
+      capability,
+      requestedProvider,
+      requestedModel,
+    });
 
     try {
-      let ttsResult: { audioBase64: string; durationSec: number; modelUsed: string; languageUsed?: string; fallbackNotice?: string };
+      let ttsResult: {
+        audioBase64: string;
+        durationSec: number;
+        modelUsed: string;
+        languageUsed?: string;
+        mimeType?: string;
+        fallbackNotice?: string;
+        usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
+      };
 
-      if (chosenProvider === 'openai' && byokKey) {
+      if (route.provider === 'openai') {
         ttsResult = {
-          ...(await generateSpeechWithOpenAi(byokKey, { text: cleanText, voice })),
+          ...(await generateSpeechWithOpenAi(route.apiKey, {
+            text: cleanText,
+            voice,
+            model: route.model,
+            stylePrompt: typeof stylePrompt === 'string' ? stylePrompt : '',
+          })),
           languageUsed: cleanLanguage,
         };
-      } else if (chosenProvider === 'elevenlabs' && byokKey) {
+      } else if (route.provider === 'elevenlabs') {
         ttsResult = {
-          ...(await generateSpeechWithElevenLabs(byokKey, { text: cleanText })),
+          ...(await generateSpeechWithElevenLabs(route.apiKey, {
+            text: cleanText,
+            model: route.model,
+          })),
           languageUsed: cleanLanguage,
         };
       } else {
-        ttsResult = await generateSpeechWithGemini(
-          {
-            mode: mode === 'dialogue' ? 'dialogue' : 'single',
-            text: cleanText,
-            voice,
-            language: cleanLanguage,
-            stylePrompt: typeof stylePrompt === 'string' ? stylePrompt.slice(0, 300) : '',
-            secondarySpeaker:
-              typeof secondarySpeaker === 'string' ? secondarySpeaker.slice(0, 40) : undefined,
-            secondaryVoice: typeof secondaryVoice === 'string' ? secondaryVoice : undefined,
-            secondaryStyle:
-              typeof secondaryStyle === 'string' ? secondaryStyle.slice(0, 300) : undefined,
-            useVoiceDesignModel: Boolean(useVoiceDesignModel),
-          },
-          chosenProvider === 'managed' ? undefined : user.id,
-        );
+        ttsResult = await generateSpeechWithGemini(route.apiKey, {
+          mode: mode === 'dialogue' ? 'dialogue' : 'single',
+          text: cleanText,
+          voice,
+          language: cleanLanguage,
+          stylePrompt: typeof stylePrompt === 'string' ? stylePrompt.slice(0, 300) : '',
+          secondarySpeaker:
+            typeof secondarySpeaker === 'string' ? secondarySpeaker.slice(0, 40) : undefined,
+          secondaryVoice: typeof secondaryVoice === 'string' ? secondaryVoice : undefined,
+          secondaryStyle:
+            typeof secondaryStyle === 'string' ? secondaryStyle.slice(0, 300) : undefined,
+          useVoiceDesignModel: Boolean(useVoiceDesignModel),
+          model: route.model,
+        });
       }
+
+      await Promise.all([
+        touchProviderLastUsed(user.id, route.provider),
+        recordByokUsageEvent({
+          userId: user.id,
+          provider: route.provider,
+          model: ttsResult.modelUsed,
+          capability,
+          status: 'success',
+          characterCount,
+          durationSec: ttsResult.durationSec,
+          inputTokens: ttsResult.usage?.inputTokens,
+          outputTokens: ttsResult.usage?.outputTokens,
+          totalTokens: ttsResult.usage?.totalTokens,
+          language: cleanLanguage,
+          metadata: { isPreview: Boolean(isPreview), voice },
+        }),
+      ]);
 
       if (isPreview) {
         res.json({
           preview: true,
           audioBase64: ttsResult.audioBase64,
           durationSec: ttsResult.durationSec,
-          creditsBalance: debitedUser.creditsBalance,
-          creditsUsed: creditCost,
-          provider: chosenProvider,
-          isByok,
+          provider: route.provider,
+          modelUsed: ttsResult.modelUsed,
+          routeSource: route.source,
+          characterCount,
           fallbackNotice: ttsResult.fallbackNotice,
         });
         return;
@@ -829,13 +1082,15 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
         language: cleanLanguage,
         style: typeof stylePrompt === 'string' ? stylePrompt.slice(0, 120) : '',
         category: mode === 'dialogue' ? 'Dialogue' : 'Speech',
-        format: chosenProvider === 'elevenlabs' ? 'mp3' : 'wav',
+        format: route.provider === 'elevenlabs' ? 'mp3' : 'wav',
         durationSec: ttsResult.durationSec,
-        creditsUsed: creditCost,
+        creditsUsed: 0,
         audioBase64: ttsResult.audioBase64,
         metadataJson: JSON.stringify({
+          provider: route.provider,
           model: ttsResult.modelUsed,
           mode,
+          characterCount,
           languageUsed: ttsResult.languageUsed,
           fallbackNotice: ttsResult.fallbackNotice,
         }),
@@ -846,33 +1101,36 @@ app.post('/api/tts/generate', requireAuth, async (req: AuthRequest, res) => {
         eventType: 'generation_success',
         toolId: 'tts',
         language: cleanLanguage,
-        creditsUsed: creditCost,
+        creditsUsed: 0,
         sourcePath: extractRefererPath(req),
-        metadata: { mode, voice, analyticsCategory: validAnalyticsCategory || 'TTS' },
+        metadata: { mode, voice, provider: route.provider, model: ttsResult.modelUsed },
       });
 
       res.json({
-        generation: saved,
-        creditsBalance: debitedUser.creditsBalance,
-        creditsUsed: creditCost,
-        provider: chosenProvider,
-        isByok,
+        generation: stripCreditsField(saved),
+        provider: route.provider,
+        modelUsed: ttsResult.modelUsed,
+        routeSource: route.source,
+        characterCount,
         fallbackNotice: ttsResult.fallbackNotice,
       });
     } catch (aiError: unknown) {
-      if (creditCost > 0) {
-        await refundCreditsAtomically(user.id, creditCost, 'Refund: speech generation failed');
-      }
-      console.error('Speech generation failed:', aiError instanceof CredentialStorageError ? aiError.code : 'PROVIDER_REQUEST_FAILED');
-      const failure = credentialStorageFailure(aiError);
-      res.status(aiError instanceof CredentialStorageError ? failure.status : 502).json({
-        error: aiError instanceof CredentialStorageError ? failure.message : `${chosenProvider === 'managed' ? 'Gemini' : chosenProvider} speech generation failed. Check the saved connection and try again.`,
-      });
+      await handleProviderFailureBookkeeping(
+        user.id,
+        route.provider,
+        route.model,
+        capability,
+        aiError,
+        { characterCount, language: cleanLanguage },
+      );
+      sendAiRouteError(
+        res,
+        aiError,
+        `${PROVIDER_REGISTRY[route.provider].name} speech generation failed. Check your connection and try again.`,
+      );
     }
   } catch (error: unknown) {
-    console.error('TTS route failed:', error instanceof CredentialStorageError ? error.code : 'REQUEST_FAILED');
-    const failure = credentialStorageFailure(error);
-    res.status(failure.status).json({ error: failure.message });
+    sendAiRouteError(res, error, 'Unable to resolve speech provider.');
   }
 });
 
@@ -887,7 +1145,13 @@ app.post('/api/sfx/recipe', requireAuth, async (req: AuthRequest, res) => {
       return;
     }
 
-    const { prompt, category = 'Cinematic', durationSec = 3 } = req.body ?? {};
+    const {
+      prompt,
+      category = 'Cinematic',
+      durationSec = 3,
+      provider: requestedProvider,
+      model: requestedModel,
+    } = req.body ?? {};
     if (typeof prompt !== 'string' || prompt.trim().length < 3 || prompt.trim().length > 500) {
       res.status(400).json({ error: 'Sound description must be between 3 and 500 characters.' });
       return;
@@ -901,62 +1165,80 @@ app.post('/api/sfx/recipe', requireAuth, async (req: AuthRequest, res) => {
       return;
     }
 
-    const creditCost = 3;
-    const usesByok = await hasUserGeminiByokKey(user.id);
-    if (!usesByok && (await hasProviderConnection(user.id, 'openai') || await hasProviderConnection(user.id, 'elevenlabs'))) {
-      res.status(400).json({ error: 'Sound effect recipe generation requires Gemini. Connect a Gemini key or disconnect the other provider to use managed AI.' });
-      return;
-    }
-    const chargedCredits = creditsForGeneration(usesByok, creditCost);
-    const debitedUser = chargedCredits > 0 ? await deductCreditsAtomically(
-      user.id,
-      chargedCredits,
-      `SFX synthesis (${validCategory})`,
-    ) : user;
-    if (!debitedUser) {
-      res.status(402).json({
-        error: `Insufficient credits. Sound effect synthesis requires ${creditCost} credits.`,
-      });
-      return;
-    }
+    const cleanPrompt = prompt.trim();
+    const charCount = countGraphemes(cleanPrompt);
+    const route = await resolveByokProviderRoute({
+      userId: user.id,
+      capability: 'sfx',
+      requestedProvider,
+      requestedModel,
+    });
 
     try {
-      const recipe = await generateSfxRecipeWithGemini(
-        {
-          prompt: prompt.trim(),
-          category: validCategory,
+      const outcome =
+        route.provider === 'openai'
+          ? await generateSfxRecipeWithOpenAi(route.apiKey, {
+              prompt: cleanPrompt,
+              category: validCategory,
+              durationSec: numericDuration,
+              model: route.model,
+            })
+          : await generateSfxRecipeWithGemini(route.apiKey, {
+              prompt: cleanPrompt,
+              category: validCategory,
+              durationSec: numericDuration,
+              model: route.model,
+            });
+
+      await Promise.all([
+        touchProviderLastUsed(user.id, route.provider),
+        recordByokUsageEvent({
+          userId: user.id,
+          provider: route.provider,
+          model: outcome.modelUsed,
+          capability: 'sfx',
+          status: 'success',
+          characterCount: charCount,
           durationSec: numericDuration,
-        },
-        user.id,
-      );
+          inputTokens: outcome.usage?.inputTokens,
+          outputTokens: outcome.usage?.outputTokens,
+          totalTokens: outcome.usage?.totalTokens,
+        }),
+      ]);
 
       void recordConversionEvent({
         userId: user.id,
         eventType: 'generation_success',
         toolId: 'sfx',
         language: 'en-IN',
-        creditsUsed: chargedCredits,
+        creditsUsed: 0,
         sourcePath: extractRefererPath(req),
-        metadata: { category: validCategory, durationSec: numericDuration },
+        metadata: { category: validCategory, durationSec: numericDuration, provider: route.provider },
       });
 
       res.json({
-        recipe,
-        creditsUsed: chargedCredits,
-        creditsBalance: debitedUser.creditsBalance,
+        recipe: outcome.recipe,
+        provider: route.provider,
+        modelUsed: outcome.modelUsed,
+        routeSource: route.source,
       });
     } catch (aiError: unknown) {
-      if (chargedCredits > 0) await refundCreditsAtomically(user.id, chargedCredits, 'Refund: SFX synthesis failed');
-      console.error('SFX recipe failed:', aiError instanceof CredentialStorageError ? aiError.code : 'PROVIDER_REQUEST_FAILED');
-      const failure = credentialStorageFailure(aiError);
-      res.status(aiError instanceof CredentialStorageError ? failure.status : 502).json({
-        error: aiError instanceof CredentialStorageError ? failure.message : 'Gemini could not design the sound synthesis recipe. Try again later.',
-      });
+      await handleProviderFailureBookkeeping(
+        user.id,
+        route.provider,
+        route.model,
+        'sfx',
+        aiError,
+        { characterCount: charCount },
+      );
+      sendAiRouteError(
+        res,
+        aiError,
+        `${PROVIDER_REGISTRY[route.provider].name} could not design the sound synthesis recipe.`,
+      );
     }
   } catch (error: unknown) {
-    console.error('SFX recipe route failed:', error instanceof CredentialStorageError ? error.code : 'REQUEST_FAILED');
-    const failure = credentialStorageFailure(error);
-    res.status(failure.status).json({ error: failure.message });
+    sendAiRouteError(res, error, 'Unable to resolve provider for Sound Effects.');
   }
 });
 
@@ -985,8 +1267,14 @@ app.post('/api/audio/transcribe', requireAuth, async (req: AuthRequest, res) => 
       return;
     }
 
-    const { audioBase64, mimeType = 'audio/wav', includeTimestamps = true, languageHint = '' } =
-      req.body ?? {};
+    const {
+      audioBase64,
+      mimeType = 'audio/wav',
+      includeTimestamps = true,
+      languageHint = '',
+      provider: requestedProvider,
+      model: requestedModel,
+    } = req.body ?? {};
     if (typeof audioBase64 !== 'string' || audioBase64.length < 32) {
       res.status(400).json({ error: 'Valid audio data is required for transcription.' });
       return;
@@ -1001,114 +1289,79 @@ app.post('/api/audio/transcribe', requireAuth, async (req: AuthRequest, res) => 
         ? mimeType.toLowerCase()
         : 'audio/wav';
 
-    const requestedProvider = typeof req.body?.provider === 'string' ? req.body.provider.toLowerCase() : '';
-    let chosenProvider = 'gemini';
-    let byokKey: string | null = null;
-
-    if (requestedProvider && !['managed', 'openai', 'gemini'].includes(requestedProvider)) {
-      res.status(400).json({ error: 'This provider does not support audio transcription.' });
-      return;
-    }
-    if (requestedProvider === 'openai') {
-      byokKey = await getProviderKey(user.id, 'openai');
-      if (!byokKey) {
-        res.status(400).json({ error: 'OpenAI API key not connected. Connect it in API Connections first.' });
-        return;
-      }
-      chosenProvider = 'openai';
-    } else if (requestedProvider === 'managed') {
-      chosenProvider = 'managed';
-    } else if (requestedProvider === 'gemini') {
-      byokKey = (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
-      if (!byokKey) {
-        res.status(400).json({ error: 'Gemini API key not connected. Connect it in API Connections first.' });
-        return;
-      }
-      chosenProvider = 'gemini';
-    } else {
-      const geminiByok = (await getProviderKey(user.id, 'gemini')) || (await getDecryptedApiKeyForUser(user.id));
-      if (geminiByok) {
-        byokKey = geminiByok;
-      } else {
-        const openAiKey = await getProviderKey(user.id, 'openai');
-        if (openAiKey) {
-          byokKey = openAiKey;
-          chosenProvider = 'openai';
-        } else if (await getProviderKey(user.id, 'elevenlabs')) {
-          res.status(400).json({ error: 'ElevenLabs does not support transcription. Connect Gemini or OpenAI, or choose managed AI.' });
-          return;
-        }
-      }
-    }
-
-    const isByok = Boolean(byokKey);
-    const creditCost = isByok ? 0 : 4;
-    let debitedUser = user;
-
-    if (creditCost > 0) {
-      const debited = await deductCreditsAtomically(
-        user.id,
-        creditCost,
-        'Gemini 3.5 Audio Transcription',
-      );
-      if (!debited) {
-        res.status(402).json({
-          error: `Insufficient credits. Audio transcription requires ${creditCost} credits.`,
-        });
-        return;
-      }
-      debitedUser = debited;
-    }
+    const route = await resolveByokProviderRoute({
+      userId: user.id,
+      capability: 'transcription',
+      requestedProvider,
+      requestedModel,
+    });
 
     try {
-      let transcriptText = '';
-      if (chosenProvider === 'openai' && byokKey) {
-        const result = await transcribeAudioWithOpenAi(byokKey, audioBase64, safeMime);
-        transcriptText = result.transcript;
-      } else {
-        const result = await transcribeAudioWithGemini(
-          {
-            audioBase64,
-            mimeType: safeMime,
-            includeTimestamps: Boolean(includeTimestamps),
-            languageHint: typeof languageHint === 'string' ? languageHint.slice(0, 80) : '',
-          },
-          chosenProvider === 'managed' ? undefined : user.id,
-        );
-        transcriptText = result.transcript;
-      }
+      const result =
+        route.provider === 'openai'
+          ? await transcribeAudioWithOpenAi(route.apiKey, {
+              audioBase64,
+              mimeType: safeMime,
+              model: route.model,
+            })
+          : await transcribeAudioWithGemini(route.apiKey, {
+              audioBase64,
+              mimeType: safeMime,
+              includeTimestamps: Boolean(includeTimestamps),
+              languageHint: typeof languageHint === 'string' ? languageHint.slice(0, 80) : '',
+              model: route.model,
+            });
+
+      const outChars = countGraphemes(result.transcript);
+      await Promise.all([
+        touchProviderLastUsed(user.id, route.provider),
+        recordByokUsageEvent({
+          userId: user.id,
+          provider: route.provider,
+          model: result.modelUsed,
+          capability: 'transcription',
+          status: 'success',
+          characterCount: outChars,
+          inputTokens: 'usage' in result ? result.usage?.inputTokens : undefined,
+          outputTokens: 'usage' in result ? result.usage?.outputTokens : undefined,
+          totalTokens: 'usage' in result ? result.usage?.totalTokens : undefined,
+          language: typeof languageHint === 'string' ? languageHint.slice(0, 24) : '',
+        }),
+      ]);
 
       void recordConversionEvent({
         userId: user.id,
         eventType: 'generation_success',
         toolId: 'audio_transcription',
         language: typeof languageHint === 'string' && languageHint ? languageHint : 'en-IN',
-        creditsUsed: creditCost,
+        creditsUsed: 0,
         sourcePath: extractRefererPath(req),
-        metadata: { provider: chosenProvider, isByok },
+        metadata: { provider: route.provider, model: result.modelUsed },
       });
 
       res.json({
-        transcript: transcriptText,
-        creditsUsed: creditCost,
-        creditsBalance: debitedUser.creditsBalance,
-        provider: chosenProvider,
-        isByok,
+        transcript: result.transcript,
+        provider: route.provider,
+        modelUsed: result.modelUsed,
+        routeSource: route.source,
       });
     } catch (aiError: unknown) {
-      if (creditCost > 0) {
-        await refundCreditsAtomically(user.id, creditCost, 'Refund: audio transcription failed');
-      }
-      console.error('Transcription failed:', aiError instanceof CredentialStorageError ? aiError.code : 'PROVIDER_REQUEST_FAILED');
-      const failure = credentialStorageFailure(aiError);
-      res.status(aiError instanceof CredentialStorageError ? failure.status : 502).json({
-        error: aiError instanceof CredentialStorageError ? failure.message : `${chosenProvider === 'openai' ? 'OpenAI' : 'Gemini'} transcription failed. Check the saved connection and try again.`,
-      });
+      await handleProviderFailureBookkeeping(
+        user.id,
+        route.provider,
+        route.model,
+        'transcription',
+        aiError,
+        { language: typeof languageHint === 'string' ? languageHint.slice(0, 24) : '' },
+      );
+      sendAiRouteError(
+        res,
+        aiError,
+        `${PROVIDER_REGISTRY[route.provider].name} transcription failed. Check your connection and try again.`,
+      );
     }
   } catch (error: unknown) {
-    console.error('Transcription route failed:', error instanceof CredentialStorageError ? error.code : 'REQUEST_FAILED');
-    const failure = credentialStorageFailure(error);
-    res.status(failure.status).json({ error: failure.message });
+    sendAiRouteError(res, error, 'Unable to resolve transcription provider.');
   }
 });
 
@@ -1123,27 +1376,80 @@ app.post('/api/audio/translate', requireAuth, async (req: AuthRequest, res) => {
       return;
     }
 
-    const { text, targetLanguage = 'hi-IN', tone = 'Natural studio delivery' } = req.body ?? {};
+    const {
+      text,
+      targetLanguage = 'hi-IN',
+      tone = 'Natural studio delivery',
+      provider: requestedProvider,
+      model: requestedModel,
+    } = req.body ?? {};
     if (typeof text !== 'string' || text.trim().length < 2 || text.trim().length > 4000) {
       res.status(400).json({ error: 'Source text must be between 2 and 4,000 characters.' });
       return;
     }
     const validLang = ALLOWED_LANGUAGES.has(targetLanguage) ? targetLanguage : 'hi-IN';
+    const cleanText = text.trim();
+    const charCount = countGraphemes(cleanText);
 
-    const result = await translateScriptWithGemini(
-      {
-        text: text.trim(),
-        targetLanguage: validLang,
-        tone: typeof tone === 'string' ? tone.slice(0, 120) : 'Natural studio delivery',
-      },
-      user.id,
-    );
+    const route = await resolveByokProviderRoute({
+      userId: user.id,
+      capability: 'translation',
+      requestedProvider,
+      requestedModel,
+    });
 
-    res.json(result);
+    try {
+      const result =
+        route.provider === 'openai'
+          ? await translateScriptWithOpenAi(route.apiKey, {
+              text: cleanText,
+              targetLanguage: validLang,
+              tone: typeof tone === 'string' ? tone.slice(0, 120) : 'Natural studio delivery',
+              model: route.model,
+            })
+          : await translateScriptWithGemini(route.apiKey, {
+              text: cleanText,
+              targetLanguage: validLang,
+              tone: typeof tone === 'string' ? tone.slice(0, 120) : 'Natural studio delivery',
+              model: route.model,
+            });
+
+      await Promise.all([
+        touchProviderLastUsed(user.id, route.provider),
+        recordByokUsageEvent({
+          userId: user.id,
+          provider: route.provider,
+          model: result.modelUsed,
+          capability: 'translation',
+          status: 'success',
+          characterCount: charCount,
+          inputTokens: result.usage?.inputTokens,
+          outputTokens: result.usage?.outputTokens,
+          totalTokens: result.usage?.totalTokens,
+          language: validLang,
+        }),
+      ]);
+
+      res.json({
+        translatedText: result.translatedText,
+        adaptationNotes: result.adaptationNotes,
+        provider: route.provider,
+        modelUsed: result.modelUsed,
+        routeSource: route.source,
+      });
+    } catch (aiErr) {
+      await handleProviderFailureBookkeeping(
+        user.id,
+        route.provider,
+        route.model,
+        'translation',
+        aiErr,
+        { characterCount: charCount, language: validLang },
+      );
+      sendAiRouteError(res, aiErr, 'Failed to translate script.');
+    }
   } catch (error: unknown) {
-    console.error('Translate route error:', error);
-    const message = error instanceof Error ? error.message : 'Failed to translate script.';
-    res.status(502).json({ error: message });
+    sendAiRouteError(res, error, 'Unable to resolve translation provider.');
   }
 });
 
@@ -1166,6 +1472,8 @@ app.post('/api/creative/script', requireAuth, async (req: AuthRequest, res) => {
       durationSec = 30,
       hostOne = 'Ananya',
       hostTwo = 'Aarav',
+      provider: requestedProvider,
+      model: requestedModel,
     } = req.body ?? {};
 
     if (typeof topic !== 'string' || topic.trim().length < 3 || topic.trim().length > 1000) {
@@ -1177,27 +1485,81 @@ app.post('/api/creative/script', requireAuth, async (req: AuthRequest, res) => {
         ? format
         : 'youtube';
     const validLang = ALLOWED_LANGUAGES.has(language) ? language : 'hi-IN';
+    const cleanTopic = topic.trim();
 
-    const draft = await generateCreativeScriptWithGemini(
-      {
-        format: validFormat,
-        topic: topic.trim(),
-        language: validLang,
-        tone: typeof tone === 'string' ? tone.slice(0, 100) : 'Engaging and clear',
-        durationSec: Number(durationSec) || 30,
-        hostOne: typeof hostOne === 'string' ? hostOne.slice(0, 30) : 'Ananya',
-        hostTwo: typeof hostTwo === 'string' ? hostTwo.slice(0, 30) : 'Aarav',
-      },
-      user.id,
-    );
+    const route = await resolveByokProviderRoute({
+      userId: user.id,
+      capability: 'creative_script',
+      requestedProvider,
+      requestedModel,
+    });
 
-    res.json(draft);
+    try {
+      const draft =
+        route.provider === 'openai'
+          ? await generateCreativeScriptWithOpenAi(route.apiKey, {
+              format: validFormat,
+              topic: cleanTopic,
+              language: validLang,
+              tone: typeof tone === 'string' ? tone.slice(0, 100) : 'Engaging and clear',
+              durationSec: Number(durationSec) || 30,
+              hostOne: typeof hostOne === 'string' ? hostOne.slice(0, 30) : 'Ananya',
+              hostTwo: typeof hostTwo === 'string' ? hostTwo.slice(0, 30) : 'Aarav',
+              model: route.model,
+            })
+          : await generateCreativeScriptWithGemini(route.apiKey, {
+              format: validFormat,
+              topic: cleanTopic,
+              language: validLang,
+              tone: typeof tone === 'string' ? tone.slice(0, 100) : 'Engaging and clear',
+              durationSec: Number(durationSec) || 30,
+              hostOne: typeof hostOne === 'string' ? hostOne.slice(0, 30) : 'Ananya',
+              hostTwo: typeof hostTwo === 'string' ? hostTwo.slice(0, 30) : 'Aarav',
+              model: route.model,
+            });
+
+      const outChars = countGraphemes(draft.script);
+      await Promise.all([
+        touchProviderLastUsed(user.id, route.provider),
+        recordByokUsageEvent({
+          userId: user.id,
+          provider: route.provider,
+          model: draft.modelUsed,
+          capability: 'creative_script',
+          status: 'success',
+          characterCount: outChars,
+          inputTokens: draft.usage?.inputTokens,
+          outputTokens: draft.usage?.outputTokens,
+          totalTokens: draft.usage?.totalTokens,
+          language: validLang,
+        }),
+      ]);
+
+      res.json({
+        title: draft.title,
+        script: draft.script,
+        deliveryNotes: draft.deliveryNotes,
+        provider: route.provider,
+        modelUsed: draft.modelUsed,
+        routeSource: route.source,
+      });
+    } catch (aiErr) {
+      await handleProviderFailureBookkeeping(
+        user.id,
+        route.provider,
+        route.model,
+        'creative_script',
+        aiErr,
+        { characterCount: countGraphemes(cleanTopic), language: validLang },
+      );
+      sendAiRouteError(res, aiErr, 'Failed to generate creative script.');
+    }
   } catch (error: unknown) {
-    console.error('Creative script route error:', error);
-    const message = error instanceof Error ? error.message : 'Failed to generate creative script.';
-    res.status(502).json({ error: message });
+    sendAiRouteError(res, error, 'Unable to resolve provider for creative scriptwriter.');
   }
 });
+
+/* ==================== STUDIO LIBRARY, PROJECTS, VOICES ==================== */
 
 app.post('/api/generations/save-audio', requireAuth, async (req: AuthRequest, res) => {
   try {
@@ -1208,7 +1570,6 @@ app.post('/api/generations/save-audio', requireAuth, async (req: AuthRequest, re
       prompt,
       category = '',
       durationSec = 0,
-      creditsUsed = 0,
       audioBase64,
       projectId = null,
       metadataJson = '{}',
@@ -1236,7 +1597,7 @@ app.post('/api/generations/save-audio', requireAuth, async (req: AuthRequest, re
       category: typeof category === 'string' ? category.slice(0, 60) : '',
       format: 'wav',
       durationSec: Number(durationSec) || 0,
-      creditsUsed: Math.max(0, Math.min(50, Number(creditsUsed) || 0)),
+      creditsUsed: 0,
       audioBase64,
       metadataJson: typeof metadataJson === 'string' ? metadataJson.slice(0, 4000) : '{}',
     });
@@ -1246,12 +1607,12 @@ app.post('/api/generations/save-audio', requireAuth, async (req: AuthRequest, re
       eventType: 'generation_success',
       toolId: type,
       language: 'en-IN',
-      creditsUsed: Math.max(0, Math.min(50, Number(creditsUsed) || 0)),
+      creditsUsed: 0,
       sourcePath: extractRefererPath(req),
       metadata: { category: typeof category === 'string' ? category : '' },
     });
 
-    res.json({ generation: saved });
+    res.json({ generation: stripCreditsField(saved) });
   } catch (error: unknown) {
     console.error('Save audio error:', error);
     const message = error instanceof Error ? error.message : 'Failed to save audio clip.';
@@ -1263,7 +1624,7 @@ app.get('/api/generations', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = await syncAuthenticatedUser(req);
     const list = await getGenerationsForUser(user.id, 100);
-    res.json({ generations: list });
+    res.json({ generations: list.map(stripCreditsField) });
   } catch (error: unknown) {
     console.error('Get generations error:', error);
     res.status(500).json({ error: 'Failed to load generation history.' });
@@ -1289,7 +1650,7 @@ app.patch('/api/generations/:id/project', requireAuth, async (req: AuthRequest, 
       res.status(404).json({ error: 'Generation or project not found.' });
       return;
     }
-    res.json({ generation: updated });
+    res.json({ generation: stripCreditsField(updated) });
   } catch (error: unknown) {
     console.error('Assign project error:', error);
     res.status(500).json({ error: 'Failed to update project link.' });
@@ -1346,6 +1707,39 @@ app.post('/api/projects', requireAuth, async (req: AuthRequest, res) => {
   } catch (error: unknown) {
     console.error('Create project error:', error);
     res.status(500).json({ error: 'Failed to create project.' });
+  }
+});
+
+app.patch('/api/projects/:id', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = await syncAuthenticatedUser(req);
+    const id = Number(req.params['id']);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Invalid project ID.' });
+      return;
+    }
+    const { title, description, category } = req.body ?? {};
+    if (title !== undefined && (typeof title !== 'string' || title.trim().length < 2 || title.trim().length > 100)) {
+      res.status(400).json({ error: 'Project title must be 2 to 100 characters.' });
+      return;
+    }
+    const validCategory =
+      category !== undefined && ALLOWED_PROJECT_CATEGORIES.has(category) ? category : undefined;
+    const updated = await updateProjectForUser({
+      userId: user.id,
+      projectId: id,
+      title: typeof title === 'string' ? title : undefined,
+      description: typeof description === 'string' ? description : undefined,
+      category: validCategory,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'Project not found.' });
+      return;
+    }
+    res.json({ project: updated });
+  } catch (error: unknown) {
+    console.error('Update project error:', error);
+    res.status(500).json({ error: 'Failed to update project.' });
   }
 });
 
@@ -1451,8 +1845,10 @@ app.get('/api/admin/overview', requireAuth, async (req: AuthRequest, res) => {
     const verificationToken = process.env.GOOGLE_SITE_VERIFICATION?.trim() ?? '';
     const verificationFile = process.env.GOOGLE_SITE_VERIFICATION_FILE?.trim() ?? '';
     const gaMeasurementId = process.env.VITE_GA_MEASUREMENT_ID?.trim() ?? '';
+    const storage = getEncryptionStorageStatus();
     res.json({
       ...overview,
+      storage,
       seoConfig: {
         canonicalOrigin,
         googleSiteVerificationConfigured: Boolean(verificationToken),
@@ -1469,39 +1865,11 @@ app.get('/api/admin/overview', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-app.post('/api/admin/credits', requireAuth, async (req: AuthRequest, res) => {
-  try {
-    const user = await syncAuthenticatedUser(req);
-    if (user.role !== 'admin') {
-      res.status(403).json({ error: 'Administrator access required.' });
-      return;
-    }
-    const { targetUserId, delta, reason = 'Admin credit adjustment' } = req.body ?? {};
-    const parsedTarget = Number(targetUserId);
-    const parsedDelta = Number(delta);
-    if (!Number.isInteger(parsedTarget) || parsedTarget <= 0) {
-      res.status(400).json({ error: 'Valid targetUserId is required.' });
-      return;
-    }
-    if (!Number.isInteger(parsedDelta) || parsedDelta === 0 || Math.abs(parsedDelta) > 10_000) {
-      res.status(400).json({ error: 'Credit adjustment delta must be between -10000 and 10000.' });
-      return;
-    }
-
-    const updated = await adminAdjustUserCredits(
-      parsedTarget,
-      parsedDelta,
-      typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 140) : 'Admin adjustment',
-    );
-    if (!updated) {
-      res.status(404).json({ error: 'Target user not found.' });
-      return;
-    }
-    res.json({ user: updated });
-  } catch (error: unknown) {
-    console.error('Admin credit adjustment error:', error);
-    res.status(500).json({ error: 'Failed to adjust credits.' });
-  }
+app.post('/api/admin/credits', requireAuth, async (_req: AuthRequest, res) => {
+  res.status(410).json({
+    error: 'The credit billing system has been retired. AUDIOVERSE AI operates strictly in BYOK mode.',
+    code: 'CREDITS_RETIRED',
+  });
 });
 
 function isNonHtmlAssetPath(reqPath: string): boolean {

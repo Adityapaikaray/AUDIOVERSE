@@ -1,83 +1,45 @@
-# User credential storage (Cloud KMS)
+# User Credential Storage & Envelope Encryption
 
-## Root cause
+AUDIOVERSE AI stores every user's external AI provider API keys (**Google Gemini**, **OpenAI**, **ElevenLabs**) encrypted at rest in PostgreSQL (`user_provider_connections` and legacy `user_ai_connections`). **Plaintext keys are never written to PostgreSQL, returned in list endpoints, or printed in server logs.**
 
-The provider-connect endpoint called `encryptSecret`, which required `ENCRYPTION_MASTER_KEY` to be present and at least 32 characters long. The Cloud Run service `audioverse-ai` did not have that variable. Its current environment variable list contains the SQL connection variables and `GEMINI_API_KEY`; the Secret Manager environment section is empty. The failure therefore occurred before a provider credential could be written to PostgreSQL.
+---
 
-The application now uses envelope encryption. It encrypts each credential with a fresh AES-256-GCM data key, then wraps that data key with Cloud KMS. PostgreSQL stores the encrypted envelope and the exact KMS key-version resource name. The Cloud Run service identity obtains Google access tokens through Application Default Credentials; there is no service-account key file or application master key.
+## 1. Encryption Modes (`ENCRYPTION_PROVIDER`)
 
-The Cloud Run service is `audioverse-ai`, in project `absolute-age-dn96h`, region `asia-southeast1`. Cloud Run currently reports the service identity as the default Compute Engine service account. Confirm its exact email before granting access:
+### A. Zero-Cost Envelope v3 (Default Self-Hosted / Standard Env)
+When `ENCRYPTION_PROVIDER=auto` (without KMS variables) or `ENCRYPTION_PROVIDER=env`:
+- Uses **HKDF-SHA256** (`crypto.hkdfSync`) with a per-secret random 32-byte salt and domain-separated info string (`audioverse-byok:<owner-context>`) to derive a unique 256-bit AES key per saved secret.
+- Encrypts with **AES-256-GCM** using a random 12-byte IV and **AAD bound to the owner/provider context** (`provider-credential:<userId>:<provider>`).
+- Stores the JSON v3 envelope and `ENCRYPTION_CURRENT_KEY_VERSION` (default `env-v1`) in PostgreSQL.
+- **No external KMS charges or GCP IAM setup required.**
 
-```sh
-gcloud run services describe audioverse-ai \
-  --project=absolute-age-dn96h \
-  --region=asia-southeast1 \
-  --format='value(spec.template.spec.serviceAccountName)'
-```
+### B. Optional Google Cloud KMS Envelope v2
+When `ENCRYPTION_PROVIDER=kms` or `ENCRYPTION_PROVIDER=auto` with valid `GOOGLE_CLOUD_PROJECT`, `KMS_LOCATION`, `KMS_KEY_RING`, and `KMS_KEY_NAME`:
+- Generates a random 256-bit AES-GCM data key per secret, AAD-binds it to `<owner-context>`, and wraps the data key via Cloud KMS using Cloud Run Application Default Credentials.
+- Existing v2 KMS rows and v3 HKDF rows remain readable transparently as long as their key version is available.
 
-If this prints an empty value, Cloud Run is using the project's default Compute Engine service account. Resolve its address with:
+---
 
-```sh
-gcloud projects describe absolute-age-dn96h --format='value(projectNumber)'
-```
+## 2. Fail-Closed Security Guarantees
 
-The default service account is `<PROJECT_NUMBER>-compute@developer.gserviceaccount.com`.
+If encryption is misconfigured (`ENCRYPTION_KEY_MISSING`, `ENCRYPTION_KEY_TOO_SHORT`, or `KMS_CONFIG_MISSING` when `kms` is forced):
+- Credential save/rotate endpoints fail closed with HTTP `503` and an actionable error code.
+- Plaintext fallback storage is strictly prohibited.
+- `ENCRYPTION_MASTER_KEY` must be **at least 32 characters**.
 
-## Provision KMS
+---
 
-Run these commands as a Google Cloud administrator with permission to enable APIs, create Cloud KMS resources, and grant key-level IAM. The agent could inspect Cloud Run but cannot edit the managed service or IAM policy from this environment.
+## 3. Zero-Downtime Key Rotation
 
-```sh
-gcloud services enable cloudkms.googleapis.com \
-  --project=absolute-age-dn96h
+1. Generate a new 32+ byte secret and set:
+   - `ENCRYPTION_CURRENT_KEY_VERSION="env-v2"`
+   - `ENCRYPTION_MASTER_KEY="<NEW_SECRET>"`
+   - `ENCRYPTION_PREVIOUS_KEYS="env-v1:<OLD_SECRET>"`
+2. Restart the server. All existing `env-v1` keys decrypt transparently while new saves use `env-v2`.
+3. In **Settings → AI Connections & Routing** (or via `POST /api/connections/providers/rotate`), authenticated users can re-encrypt older rows to the active key version in one click.
 
-gcloud kms keyrings create audioverse \
-  --project=absolute-age-dn96h \
-  --location=asia-southeast1
+---
 
-gcloud kms keys create user-provider-credentials \
-  --project=absolute-age-dn96h \
-  --location=asia-southeast1 \
-  --keyring=audioverse \
-  --purpose=encryption \
-  --protection-level=software
-```
+## 4. Upstream Revocation / Failure Handling
 
-After confirming the service-account email above, grant it only key-level encrypt/decrypt access:
-
-```sh
-gcloud kms keys add-iam-policy-binding user-provider-credentials \
-  --project=absolute-age-dn96h \
-  --location=asia-southeast1 \
-  --keyring=audioverse \
-  --member='serviceAccount:<CONFIRMED_CLOUD_RUN_SERVICE_ACCOUNT>' \
-  --role=roles/cloudkms.cryptoKeyEncrypterDecrypter
-```
-
-## Configure Cloud Run
-
-These settings are resource identifiers, not secrets. They can be regular Cloud Run environment variables:
-
-```sh
-gcloud run services update audioverse-ai \
-  --project=absolute-age-dn96h \
-  --region=asia-southeast1 \
-  --update-env-vars=GOOGLE_CLOUD_PROJECT=absolute-age-dn96h,KMS_LOCATION=asia-southeast1,KMS_KEY_RING=audioverse,KMS_KEY_NAME=user-provider-credentials
-```
-
-Verify that the revision is ready and the variables are present:
-
-```sh
-gcloud run services describe audioverse-ai \
-  --project=absolute-age-dn96h \
-  --region=asia-southeast1 \
-  --format='yaml(status.latestReadyRevisionName,status.conditions,spec.template.spec.serviceAccountName,spec.template.spec.containers[0].env)'
-```
-
-No service-account JSON key or KMS key material belongs in Cloud Run configuration. Cloud KMS manages its key material. The existing SQL credentials and managed Gemini API key should be moved to Secret Manager-backed Cloud Run references if they are currently plain environment values; keep their current names and values intact while making that change. This code does not need `ENCRYPTION_MASTER_KEY`.
-
-## Database and rotation
-
-The `user_provider_connections` table is owner-scoped by `user_id`, with a unique `(user_id, provider)` constraint. Its `encryption_key_version` stores the full KMS `CryptoKeyVersion` resource name. Existing AES-GCM ciphertexts remain readable during migration only while the previous `ENCRYPTION_MASTER_KEY` (at least 32 characters) is available through the runtime environment; the key is never written to source control. Every new credential save uses KMS envelope encryption. Replacing a credential uses the current KMS primary version. To rotate the Cloud KMS key, create and promote a new version; old versions must remain enabled for decrypt until all rows encrypted with them have been rewrapped or removed.
-
-Credential retrieval selects by both authenticated user ID and provider. Normal connection-list responses contain only provider, masked key, status and timestamps. KMS failure logs contain only a diagnostic code, never credentials or access tokens.
+If an upstream AI call returns HTTP `401` or `403`, AUDIOVERSE automatically transitions that provider's `connection_status` to `'attention'` and surfaces a clear reconnect prompt in the UI without falling back to any other key.

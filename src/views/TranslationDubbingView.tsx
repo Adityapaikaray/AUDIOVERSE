@@ -4,11 +4,15 @@ import { authFetch } from '../lib/firebase';
 import { fileToBase64Payload } from '../lib/audio-dsp';
 import { LuxuryAudioPlayer } from '../components/LuxuryAudioPlayer';
 import type { ActiveAudioTrack } from '../components/MiniPlayerBar';
+import { ProviderSelectorBar } from '../components/ProviderSelectorBar';
 import {
   LANGUAGES,
   VOICE_PRESETS,
   type GenerationRecord,
   type ProjectRecord,
+  type ProviderConnectionSummary,
+  type ProviderId,
+  type ProviderPreferences,
 } from '../types/studio';
 
 export type LocalizationToolId = 'audio_translator' | 'ai_dubbing';
@@ -18,7 +22,9 @@ interface TranslationDubbingViewProps {
   isAuthenticated: boolean;
   generations: GenerationRecord[];
   projects: ProjectRecord[];
-  onCreditsUpdated: (balance: number) => void;
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences;
+  onOpenConnections?: () => void;
   onGenerationCreated: (gen: GenerationRecord) => void;
   onOpenInEditor: (track: ActiveAudioTrack) => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -30,13 +36,17 @@ export function TranslationDubbingView({
   isAuthenticated,
   generations,
   projects,
-  onCreditsUpdated,
+  providerConnections = [],
+  providerPreferences,
+  onOpenConnections = () => {},
   onGenerationCreated,
   onOpenInEditor,
   onToast,
   onRequireAuth,
 }: TranslationDubbingViewProps) {
   const isDubbing = toolId === 'ai_dubbing';
+  const [selectedProvider, setSelectedProvider] = useState<ProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState('');
 
   const [sourceAudioName, setSourceAudioName] = useState('');
   const [sourceAudioBase64, setSourceAudioBase64] = useState('');
@@ -111,11 +121,11 @@ export function TranslationDubbingView({
           audioBase64: sourceAudioBase64,
           mimeType: sourceMimeType,
           includeTimestamps: false,
+          provider: selectedProvider && selectedProvider !== 'elevenlabs' ? selectedProvider : undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Failed to transcribe source audio.');
-      onCreditsUpdated(json.creditsBalance);
       setSourceText(json.transcript);
       onToast('success', 'Source audio transcribed into editable text.');
     } catch (err: unknown) {
@@ -145,6 +155,8 @@ export function TranslationDubbingView({
           text: sourceText.trim(),
           targetLanguage,
           tone,
+          provider: selectedProvider || undefined,
+          model: selectedModel || undefined,
         }),
       });
       const json = await res.json();
@@ -189,7 +201,6 @@ export function TranslationDubbingView({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Speech synthesis failed.');
-      onCreditsUpdated(json.creditsBalance);
       onGenerationCreated(json.generation);
       setDubbedAudio(json.generation.audioBase64);
       setDubbedDuration(json.generation.durationSec);
@@ -219,6 +230,19 @@ export function TranslationDubbingView({
         </p>
       </div>
 
+      <ProviderSelectorBar
+        capability="translation"
+        selectedProvider={selectedProvider}
+        selectedModel={selectedModel}
+        onChangeProvider={setSelectedProvider}
+        onChangeModel={setSelectedModel}
+        connections={providerConnections}
+        preferences={providerPreferences}
+        isAuthenticated={isAuthenticated}
+        onOpenConnections={onOpenConnections}
+        onSignIn={onRequireAuth}
+      />
+
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <div className="xl:col-span-2 space-y-6">
           {/* Source Input */}
@@ -239,7 +263,7 @@ export function TranslationDubbingView({
                   ) : (
                     <Languages className="w-3.5 h-3.5" strokeWidth={1.6} />
                   )}
-                  <span>Transcribe Source (4 cr)</span>
+                  <span>Transcribe Source</span>
                 </button>
               )}
             </div>

@@ -92,7 +92,7 @@ export const NAV_GROUPS: NavGroupConfig[] = [
         id: 'sfx',
         path: '/sound-effects',
         section: 'Workspace',
-        description: 'Gemini-parameterized Web Audio acoustic synthesis',
+        description: 'Multi-layer Web Audio acoustic synthesis powered by your BYOK model',
         icon: Volume2,
         keywords: ['foley', 'ambience', 'rain', 'bells'],
       },
@@ -288,7 +288,7 @@ export const NAV_GROUPS: NavGroupConfig[] = [
         id: 'audio_transcription',
         path: '/tools/audio-transcription',
         section: 'Creative Tools',
-        description: 'Gemini 3.5 Transcribe speech-to-text for uploaded or saved audio',
+        description: 'BYOK speech-to-text across Gemini & OpenAI Whisper',
         icon: FileText,
         keywords: ['stt', 'transcribe', 'captions', 'subtitles'],
       },
@@ -362,19 +362,19 @@ export const NAV_GROUPS: NavGroupConfig[] = [
     items: [
       {
         id: 'credits_usage',
-        path: '/account/credits',
+        path: '/account/usage',
         section: 'Account',
-        description: 'Live credit balance, 7-day breakdown & transaction ledger',
+        description: 'Real-time BYOK API calls, character counts, audio duration & token logs',
         icon: Gauge,
-        keywords: ['credits', 'ledger', 'quota', 'usage'],
+        keywords: ['usage', 'byok', 'telemetry', 'tokens', 'requests'],
       },
       {
         id: 'subscription',
-        path: '/account/subscription',
+        path: '/account/workspace',
         section: 'Account',
-        description: 'INR plans (Free, Pro, Enterprise), UPI preview & GST invoice',
+        description: 'Bring Your Own Key architecture, direct billing transparency & export',
         icon: CreditCard,
-        keywords: ['billing', 'upgrade', 'inr', 'razorpay', 'gst'],
+        keywords: ['byok', 'workspace', 'architecture', 'billing'],
       },
       {
         id: 'profile',
@@ -388,15 +388,15 @@ export const NAV_GROUPS: NavGroupConfig[] = [
         id: 'settings',
         path: '/account/settings',
         section: 'Account',
-        description: 'UI language, AI provider fallback matrix & admin console',
+        description: 'UI language, AI Connections, routing preferences & admin console',
         icon: Settings,
-        keywords: ['preferences', 'locale', 'admin'],
+        keywords: ['preferences', 'locale', 'admin', 'api', 'byok'],
       },
       {
         id: 'help_support',
         path: '/account/help',
         section: 'Account',
-        description: 'Studio documentation, Indian script tips & support guide',
+        description: 'BYOK setup guide, Indian script tips & support documentation',
         icon: HelpCircle,
         keywords: ['docs', 'faq', 'guide', 'support'],
       },
@@ -528,6 +528,8 @@ export function resolveViewFromPath(pathname: string): NavViewId {
   if (clean.startsWith('/blog/') && clean.length > '/blog/'.length) {
     return 'blog_post';
   }
+  if (clean === '/account/credits') return 'credits_usage';
+  if (clean === '/account/subscription') return 'subscription';
   const match = ALL_NAV_ITEMS.find((item) => item.path === clean);
   return match ? match.id : 'dashboard';
 }

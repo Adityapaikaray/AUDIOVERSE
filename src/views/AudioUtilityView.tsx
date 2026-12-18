@@ -200,7 +200,6 @@ export function AudioUtilityView({
           prompt: isMerger ? 'Merged audio sequence' : `Converted WAV ${sampleRate}Hz ${channels}ch`,
           category: isMerger ? 'Audio Merger' : 'Audio Converter',
           durationSec: outputDuration,
-          creditsUsed: 0,
           audioBase64: outputBase64,
         }),
       });

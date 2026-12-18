@@ -3,11 +3,15 @@ import { Loader2, Mic, Sparkles } from 'lucide-react';
 import { authFetch } from '../lib/firebase';
 import { LuxuryAudioPlayer } from '../components/LuxuryAudioPlayer';
 import type { ActiveAudioTrack } from '../components/MiniPlayerBar';
+import { ProviderSelectorBar } from '../components/ProviderSelectorBar';
 import {
   LANGUAGES,
   VOICE_PRESETS,
   type GenerationRecord,
   type ProjectRecord,
+  type ProviderConnectionSummary,
+  type ProviderId,
+  type ProviderPreferences,
 } from '../types/studio';
 
 export type CreativeToolId =
@@ -87,7 +91,9 @@ interface CreativeStudioToolViewProps {
   toolId: CreativeToolId;
   isAuthenticated: boolean;
   projects: ProjectRecord[];
-  onCreditsUpdated: (balance: number) => void;
+  providerConnections?: ProviderConnectionSummary[];
+  providerPreferences?: ProviderPreferences;
+  onOpenConnections?: () => void;
   onGenerationCreated: (gen: GenerationRecord) => void;
   onOpenInEditor: (track: ActiveAudioTrack) => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -98,13 +104,17 @@ export function CreativeStudioToolView({
   toolId,
   isAuthenticated,
   projects,
-  onCreditsUpdated,
+  providerConnections = [],
+  providerPreferences,
+  onOpenConnections = () => {},
   onGenerationCreated,
   onOpenInEditor,
   onToast,
   onRequireAuth,
 }: CreativeStudioToolViewProps) {
   const meta = TOOL_META[toolId];
+  const [selectedProvider, setSelectedProvider] = useState<ProviderId | ''>('');
+  const [selectedModel, setSelectedModel] = useState('');
   const [topic, setTopic] = useState(meta.defaultTopic);
   const [tone, setTone] = useState(meta.defaultTone);
   const [language, setLanguage] = useState(meta.defaultLanguage);
@@ -159,6 +169,7 @@ export function CreativeStudioToolView({
           durationSec,
           hostOne,
           hostTwo,
+          provider: selectedProvider && selectedProvider !== 'elevenlabs' ? selectedProvider : undefined,
         }),
       });
       const json = await res.json();
@@ -202,11 +213,12 @@ export function CreativeStudioToolView({
           secondaryStyle: meta.isDialogue ? tone : undefined,
           projectId: projectId ? Number(projectId) : null,
           useVoiceDesignModel: meta.isDialogue,
+          provider: selectedProvider || undefined,
+          model: selectedModel || undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Audio generation failed.');
-      onCreditsUpdated(json.creditsBalance);
       onGenerationCreated(json.generation);
       setAudioBase64(json.generation.audioBase64);
       setAudioDuration(json.generation.durationSec);
@@ -231,6 +243,19 @@ export function CreativeStudioToolView({
         </h1>
         <p className="text-sm text-[#777783] mt-1">{meta.description}</p>
       </div>
+
+      <ProviderSelectorBar
+        capability={meta.isDialogue ? 'dialogue' : 'creative_script'}
+        selectedProvider={selectedProvider}
+        selectedModel={selectedModel}
+        onChangeProvider={setSelectedProvider}
+        onChangeModel={setSelectedModel}
+        connections={providerConnections}
+        preferences={providerPreferences}
+        isAuthenticated={isAuthenticated}
+        onOpenConnections={onOpenConnections}
+        onSignIn={onRequireAuth}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
         <div className="xl:col-span-2 space-y-5 sm:space-y-6">
