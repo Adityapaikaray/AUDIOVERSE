@@ -29,7 +29,7 @@ export async function getUserAiConnection(userId: number) {
     const conn = rows[0];
     let maskedKey = '';
     if (conn.connectionType === 'gemini_api_key' && conn.encryptedCredentials) {
-      const plain = decryptSecret(conn.encryptedCredentials);
+      const plain = await decryptSecret(conn.encryptedCredentials, `legacy-user-ai:${userId}`, conn.encryptionKeyVersion);
       maskedKey = maskApiKey(plain);
     }
 
@@ -62,7 +62,7 @@ export async function getUserAiConnection(userId: number) {
 
 export async function saveUserApiKeyConnection(userId: number, apiKey: string) {
   const trimmed = apiKey.trim();
-  const encrypted = encryptSecret(trimmed);
+  const encrypted = await encryptSecret(trimmed, `legacy-user-ai:${userId}`);
   const fingerprint = computeKeyFingerprint(trimmed);
   const now = new Date();
 
@@ -77,7 +77,8 @@ export async function saveUserApiKeyConnection(userId: number, apiKey: string) {
       .update(userAiConnections)
       .set({
         connectionType: 'gemini_api_key',
-        encryptedCredentials: encrypted,
+        encryptedCredentials: encrypted.ciphertext,
+        encryptionKeyVersion: encrypted.keyVersion,
         keyFingerprint: fingerprint,
         credentialStatus: 'active',
         lastValidatedAt: now,
@@ -88,7 +89,8 @@ export async function saveUserApiKeyConnection(userId: number, apiKey: string) {
     await db.insert(userAiConnections).values({
       userId,
       connectionType: 'gemini_api_key',
-      encryptedCredentials: encrypted,
+      encryptedCredentials: encrypted.ciphertext,
+      encryptionKeyVersion: encrypted.keyVersion,
       keyFingerprint: fingerprint,
       credentialStatus: 'active',
       connectedAt: now,
@@ -136,5 +138,5 @@ export async function getDecryptedApiKeyForUser(userId: number): Promise<string 
     return null;
   }
 
-  return decryptSecret(rows[0].encryptedCredentials);
+  return decryptSecret(rows[0].encryptedCredentials, `legacy-user-ai:${userId}`, rows[0].encryptionKeyVersion);
 }

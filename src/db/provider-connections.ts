@@ -17,9 +17,10 @@ export async function listProviderConnections(userId: number) {
 
 export async function saveProviderConnection(userId: number, provider: ProviderId, apiKey: string) {
   const now = new Date();
+  const encrypted = await encryptSecret(apiKey, `provider-credential:${userId}:${provider}`);
   const values = {
-    encryptedApiKey: encryptSecret(apiKey),
-    encryptionKeyVersion: 'v1',
+    encryptedApiKey: encrypted.ciphertext,
+    encryptionKeyVersion: encrypted.keyVersion,
     keyFingerprint: computeKeyFingerprint(apiKey),
     maskedKey: maskApiKey(apiKey),
     connectionStatus: 'connected',
@@ -32,11 +33,16 @@ export async function saveProviderConnection(userId: number, provider: ProviderI
 }
 
 export async function getProviderKey(userId: number, provider: ProviderId) {
-  const rows = await db.select({ encryptedApiKey: userProviderConnections.encryptedApiKey })
+  const rows = await db.select({
+    encryptedApiKey: userProviderConnections.encryptedApiKey,
+    encryptionKeyVersion: userProviderConnections.encryptionKeyVersion,
+  })
     .from(userProviderConnections).where(and(
       eq(userProviderConnections.userId, userId), eq(userProviderConnections.provider, provider),
     )).limit(1);
-  return rows[0] ? decryptSecret(rows[0].encryptedApiKey) : null;
+  return rows[0]
+    ? decryptSecret(rows[0].encryptedApiKey, `provider-credential:${userId}:${provider}`, rows[0].encryptionKeyVersion)
+    : null;
 }
 
 export async function deleteProviderConnection(userId: number, provider: ProviderId) {

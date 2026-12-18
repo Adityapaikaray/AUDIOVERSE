@@ -314,6 +314,7 @@ import {
   removeUserAiConnection,
 } from './src/db/ai-connections.ts';
 import { GoogleGenAI } from '@google/genai';
+import { CredentialStorageError } from './src/server/encryption.ts';
 import {
   deleteProviderConnection,
   getProviderKey,
@@ -357,10 +358,24 @@ app.post('/api/settings/provider-connections', requireAuth, async (req: AuthRequ
     res.setHeader('Cache-Control', 'no-store');
     res.json({ success: true, connection });
   } catch (error) {
-    const message = error instanceof Error && error.message.includes('ENCRYPTION_MASTER_KEY')
-      ? 'Secure credential storage is not configured. Contact the AUDIOVERSE administrator.'
-      : 'Unable to save this provider connection securely.';
-    res.status(500).json({ error: message });
+    if (error instanceof CredentialStorageError) {
+      console.error('Provider credential encryption failed:', error.code);
+      const message = error.code === 'KMS_CONFIG_MISSING'
+        ? 'Secure key storage is not configured. Contact the AUDIOVERSE administrator.'
+        : error.code === 'KMS_PERMISSION_DENIED'
+          ? 'Secure key storage permission is missing. Contact the AUDIOVERSE administrator.'
+          : error.code === 'KMS_KEY_NOT_FOUND'
+            ? 'Secure key storage is misconfigured. Contact the AUDIOVERSE administrator.'
+          : error.code === 'LEGACY_KEY_UNAVAILABLE'
+            ? 'An existing saved credential needs its previous encryption key. Contact the AUDIOVERSE administrator.'
+            : error.code === 'KMS_IDENTITY_UNAVAILABLE'
+              ? 'The server identity could not access secure key storage. Contact the AUDIOVERSE administrator.'
+              : 'Secure key storage is temporarily unavailable. Please try again later.';
+      res.status(503).json({ error: message });
+      return;
+    }
+    console.error('Provider credential persistence failed: database storage unavailable.');
+    res.status(503).json({ error: 'Unable to store this provider connection. Please try again later.' });
   }
 });
 
@@ -379,7 +394,18 @@ app.post('/api/settings/provider-connections/test', requireAuth, async (req: Aut
     res.setHeader('Cache-Control', 'no-store');
     if (!valid) { res.status(400).json({ error: `${PROVIDERS[provider].name} rejected the saved key.` }); return; }
     res.json({ success: true, message: `${PROVIDERS[provider].name} connection verified.` });
-  } catch {
+  } catch (error) {
+    if (error instanceof CredentialStorageError) {
+      console.error('Provider credential decryption failed:', error.code);
+      const message = error.code === 'KMS_PERMISSION_DENIED'
+        ? 'Secure key storage permission is missing. Contact the AUDIOVERSE administrator.'
+        : error.code === 'KMS_KEY_NOT_FOUND' || error.code === 'KMS_CONFIG_MISSING' || error.code === 'LEGACY_KEY_UNAVAILABLE'
+          ? 'Secure key storage is misconfigured. Contact the AUDIOVERSE administrator.'
+          : 'Secure key storage is temporarily unavailable. Please try again later.';
+      res.status(503).json({ error: message });
+      return;
+    }
+    console.error('Provider connection test failed.');
     res.status(502).json({ error: 'Connection test failed. Try again later.' });
   }
 });
