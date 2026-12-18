@@ -441,6 +441,9 @@ export async function decryptSecret(
 
   if (parsedRaw.version === ENV_ENVELOPE_VERSION) {
     const parsed = parsedRaw as Partial<EnvEnvelopeCiphertext>;
+    if (storedKeyVersion && parsed.keyVersion && storedKeyVersion !== parsed.keyVersion) {
+      throw new CredentialStorageError('CREDENTIAL_CIPHERTEXT_INVALID');
+    }
     const keyVersion = storedKeyVersion || parsed.keyVersion;
     if (
       !keyVersion ||
@@ -464,8 +467,11 @@ export async function decryptSecret(
       const iv = Buffer.from(parsed.iv, 'base64');
       const tag = Buffer.from(parsed.tag, 'base64');
       const data = Buffer.from(parsed.ciphertext, 'base64');
+      if (salt.length < 16 || iv.length !== 12 || tag.length !== 16 || data.length === 0) {
+        throw new CredentialStorageError('CREDENTIAL_CIPHERTEXT_INVALID');
+      }
       const derivedKey = deriveHkdfKey(secret, salt, context);
-      const decipher = crypto.createDecipheriv('aes-256-gcm', derivedKey, iv);
+      const decipher = crypto.createDecipheriv('aes-256-gcm', derivedKey, iv, { authTagLength: 16 });
       decipher.setAAD(Buffer.from(context, 'utf8'));
       decipher.setAuthTag(tag);
       return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
@@ -474,9 +480,12 @@ export async function decryptSecret(
     }
   }
 
-  // v2 KMS envelope
+  // v2 KMS envelope (preserved for backward-compatible decryption & migration)
   const parsed = parsedRaw as Partial<KmsEnvelopeCiphertext>;
   const { keyName } = getKmsConfig();
+  if (storedKeyVersion && parsed.keyVersion && storedKeyVersion !== parsed.keyVersion) {
+    throw new CredentialStorageError('CREDENTIAL_CIPHERTEXT_INVALID');
+  }
   const keyVersion = storedKeyVersion || parsed.keyVersion;
   if (
     !keyVersion ||
@@ -489,6 +498,13 @@ export async function decryptSecret(
     throw new CredentialStorageError('CREDENTIAL_CIPHERTEXT_INVALID');
   }
 
+  const iv = Buffer.from(parsed.iv, 'base64');
+  const tag = Buffer.from(parsed.tag, 'base64');
+  const ciphertext = Buffer.from(parsed.ciphertext, 'base64');
+  if (iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) {
+    throw new CredentialStorageError('CREDENTIAL_CIPHERTEXT_INVALID');
+  }
+
   const unwrapped = await kmsRequest<{ plaintext?: string }>(`${keyVersion}:decrypt`, 'POST', {
     ciphertext: parsed.wrappedDataKey,
   });
@@ -498,12 +514,13 @@ export async function decryptSecret(
     const decipher = crypto.createDecipheriv(
       'aes-256-gcm',
       Buffer.from(unwrapped.plaintext, 'base64'),
-      Buffer.from(parsed.iv, 'base64'),
+      iv,
+      { authTagLength: 16 },
     );
     decipher.setAAD(Buffer.from(context, 'utf8'));
-    decipher.setAuthTag(Buffer.from(parsed.tag, 'base64'));
+    decipher.setAuthTag(tag);
     return Buffer.concat([
-      decipher.update(Buffer.from(parsed.ciphertext, 'base64')),
+      decipher.update(ciphertext),
       decipher.final(),
     ]).toString('utf8');
   } catch {

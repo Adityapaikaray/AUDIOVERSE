@@ -1,7 +1,7 @@
+import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
@@ -75,8 +75,6 @@ import {
   SFX_CATEGORIES,
   type SfxCategory,
 } from './src/types/studio.ts';
-
-dotenv.config();
 
 const app = express();
 app.set('trust proxy', true);
@@ -1989,8 +1987,11 @@ export class ErrorOverlay {}
   }
 
   const port = Number(process.env.PORT) || 3000;
+  const storageStatus = getEncryptionStorageStatus();
   app.listen(port, '0.0.0.0', () => {
-    console.log(`AUDIOVERSE AI server listening on http://0.0.0.0:${port}`);
+    console.log(
+      `AUDIOVERSE AI server listening on http://0.0.0.0:${port} (credentialStorage=${storageStatus.configured ? storageStatus.mode : `unconfigured:${storageStatus.code ?? 'UNKNOWN'}`})`,
+    );
   });
 }
 

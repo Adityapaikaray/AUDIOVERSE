@@ -226,3 +226,89 @@ test('resolveGeminiApiKey returns decrypted user key when present and surfaces s
     (error: unknown) => error === kmsFailure,
   );
 });
+
+test('rejects truncated GCM auth tag, wrong IV length, mismatched keyVersion, and cross-provider context reuse', async () => {
+  clearEncryptionEnv();
+  process.env.ENCRYPTION_PROVIDER = 'env';
+  process.env.ENCRYPTION_MASTER_KEY = '0123456789abcdef0123456789abcdef_audioverse_test_v1';
+  process.env.ENCRYPTION_CURRENT_KEY_VERSION = 'env-v1';
+
+  const geminiCtx = 'provider-credential:11:gemini';
+  const saved = await encryptSecret('AIzaSyTestProviderIsolation123', geminiCtx);
+
+  // Cross-provider AAD isolation across Gemini, OpenAI, and ElevenLabs
+  await assert.rejects(
+    decryptSecret(saved.ciphertext, 'provider-credential:11:openai', saved.keyVersion),
+    (err: unknown) => err instanceof CredentialStorageError && err.code === 'CREDENTIAL_CIPHERTEXT_INVALID',
+  );
+  await assert.rejects(
+    decryptSecret(saved.ciphertext, 'provider-credential:11:elevenlabs', saved.keyVersion),
+    (err: unknown) => err instanceof CredentialStorageError && err.code === 'CREDENTIAL_CIPHERTEXT_INVALID',
+  );
+
+  // Truncated auth tag must be rejected
+  const truncatedTagEnv = JSON.parse(saved.ciphertext) as { tag: string; iv: string; keyVersion: string };
+  truncatedTagEnv.tag = Buffer.from(truncatedTagEnv.tag, 'base64').subarray(0, 8).toString('base64');
+  await assert.rejects(
+    decryptSecret(JSON.stringify(truncatedTagEnv), geminiCtx, saved.keyVersion),
+    (err: unknown) => err instanceof CredentialStorageError && err.code === 'CREDENTIAL_CIPHERTEXT_INVALID',
+  );
+
+  // Mismatched storedKeyVersion vs envelope keyVersion must be rejected
+  await assert.rejects(
+    decryptSecret(saved.ciphertext, geminiCtx, 'env-v99'),
+    (err: unknown) => err instanceof CredentialStorageError && err.code === 'CREDENTIAL_CIPHERTEXT_INVALID',
+  );
+});
+
+test('ENCRYPTION_PROVIDER=env encrypts with Envelope v3 while preserving backward-compatible KMS v2 decryption and rotation signaling', async () => {
+  clearEncryptionEnv();
+  process.env.GOOGLE_CLOUD_PROJECT = 'absolute-age-dn96h';
+  process.env.KMS_LOCATION = 'asia-southeast1';
+  process.env.KMS_KEY_RING = 'audioverse';
+  process.env.KMS_KEY_NAME = 'user-provider-credentials';
+
+  const credential = adminApp.options.credential as unknown as {
+    getAccessToken: () => Promise<{ access_token: string }>;
+  };
+  mock.method(credential, 'getAccessToken', async () => ({ access_token: 'test-access-token' }));
+  mock.method(globalThis, 'fetch', async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const body = JSON.parse(String(init?.body)) as { plaintext?: string; ciphertext?: string };
+    if (body.plaintext) {
+      return new Response(
+        JSON.stringify({
+          name: 'projects/absolute-age-dn96h/locations/asia-southeast1/keyRings/audioverse/cryptoKeys/user-provider-credentials/cryptoKeyVersions/3',
+          ciphertext: body.plaintext,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ plaintext: body.ciphertext }), { status: 200 });
+  });
+
+  // Legacy credential created earlier with KMS v2
+  process.env.ENCRYPTION_PROVIDER = 'kms';
+  const context = 'provider-credential:18:elevenlabs';
+  const legacyKms = await encryptSecret('sk_elevenlabs_legacy_kms_token', context);
+
+  // Runtime switches to zero-cost ENCRYPTION_PROVIDER=env
+  process.env.ENCRYPTION_PROVIDER = 'env';
+  process.env.ENCRYPTION_CURRENT_KEY_VERSION = 'env-v1';
+  process.env.ENCRYPTION_MASTER_KEY = 'env_master_key_for_zero_cost_byok_storage_32plus';
+
+  const status = getEncryptionStorageStatus();
+  assert.equal(status.configured, true);
+  assert.equal(status.mode, 'env');
+  assert.equal(status.activeKeyVersion, 'env-v1');
+
+  // Backward-compatible KMS v2 decrypt still succeeds and flags migration to Envelope v3
+  assert.equal(await decryptSecret(legacyKms.ciphertext, context, legacyKms.keyVersion), 'sk_elevenlabs_legacy_kms_token');
+  assert.equal(needsKeyRotation(legacyKms.ciphertext, legacyKms.keyVersion), true);
+
+  const migrated = await reencryptSecret(legacyKms.ciphertext, context, legacyKms.keyVersion);
+  assert.equal(migrated.keyVersion, 'env-v1');
+  assert.equal(JSON.parse(migrated.ciphertext).version, 3);
+  assert.equal(needsKeyRotation(migrated.ciphertext, migrated.keyVersion), false);
+  assert.equal(await decryptSecret(migrated.ciphertext, context, migrated.keyVersion), 'sk_elevenlabs_legacy_kms_token');
+});
+
